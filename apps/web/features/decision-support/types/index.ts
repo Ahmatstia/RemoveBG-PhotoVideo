@@ -9,6 +9,7 @@ export type Category = { key: string; name: string; product_count: number };
 export type ImportPreview = {
   source_name: string; rows_seen: number; accepted: number; duplicates: number;
   rejected: number; distinct_products: number;
+  category_keys: string[];
   rows: { line: number; status: string; reason: string }[];
 };
 

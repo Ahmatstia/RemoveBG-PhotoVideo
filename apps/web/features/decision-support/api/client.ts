@@ -30,7 +30,22 @@ export const previewImport = (file: File, identity: ProductIdentity) =>
   request<ImportPreview>("/imports/preview", { method: "POST", body: upload(file, identity) });
 
 export const commitImport = (file: File, identity: ProductIdentity) =>
-  request<{ products_added: number; reviews_added: number; prices_added: number }>("/imports", { method: "POST", body: upload(file, identity) });
+  request<ImportPreview & { products_added: number; reviews_added: number; prices_added: number }>("/imports", { method: "POST", body: upload(file, identity) });
+
+export async function loadShopeeCsv(jobId: string, signal: AbortSignal) {
+  const path = `/api/jobs/${encodeURIComponent(jobId)}`;
+  const response = await apiFetch(API + path, { cache: "no-store", signal });
+  if (!response.ok) throw new Error("Hasil Shopee sudah tidak tersedia. Pilih CSV yang pernah diunduh.");
+  const job = await response.json();
+  if (job.kind !== "scraping" || job.state !== "completed" || !job.result?.files?.csv) {
+    throw new Error("Pekerjaan ini belum memiliki hasil CSV Shopee yang selesai.");
+  }
+  const csv = await apiFetch(API + path + "/files/csv", { cache: "no-store", signal });
+  if (!csv.ok) throw new Error("CSV hasil Shopee sudah tidak tersedia. Pilih CSV dari komputer.");
+  const blob = await csv.blob();
+  if (blob.size > 20 * 1024 * 1024) throw new Error("Ukuran CSV maksimal 20 MB.");
+  return new File([blob], job.result.files.csv.filename, { type: "text/csv" });
+}
 
 export const analyzeReviews = () =>
   request<{ reviews_analyzed: number; aspect_predictions: number }>("/analyze", { method: "POST" });

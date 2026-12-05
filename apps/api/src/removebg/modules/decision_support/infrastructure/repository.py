@@ -43,15 +43,23 @@ def list_products(category, search, limit=50, offset=0):
 
 def product_detail(product_id):
     with database() as db:
-        row = db.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
+        row = db.execute("""SELECT p.*,
+            (SELECT COUNT(*) FROM reviews WHERE product_id=p.id) review_count,
+            (SELECT AVG(rating) FROM reviews WHERE product_id=p.id) average_rating
+            FROM products p WHERE p.id=?""", (product_id,)).fetchone()
         if not row:
             return None
         product = dict(row)
+        if product["average_rating"] is not None:
+            product["average_rating"] = round(product["average_rating"], 2)
         product["specs"] = json.loads(product.pop("specs_json"))
         product["prices"] = [dict(item) for item in db.execute(
             "SELECT source_name, source_url, price, currency, observed_at FROM price_observations WHERE product_id=? ORDER BY observed_at DESC, id DESC LIMIT 30",
             (product_id,),
         )]
+        latest_price = product["prices"][0] if product["prices"] else {}
+        product.update(latest_price=latest_price.get("price"), currency=latest_price.get("currency"),
+                       price_observed_at=latest_price.get("observed_at"))
         product["specification_sources"] = [dict(item) for item in db.execute(
             "SELECT attribute_key, value, source_name, source_url, observed_at FROM product_spec_observations WHERE product_id=? ORDER BY observed_at DESC, id DESC",
             (product_id,),
@@ -76,7 +84,7 @@ def product_detail(product_id):
 def process_import(rows, source_name, batch_id, imported_at, *, preview):
     """Run identical classification for preview and commit in a single transaction."""
     accepted = duplicates = rejected = products_added = reviews_added = prices_added = 0
-    details, products_seen = [], set()
+    details, products_seen, categories_seen = [], set(), set()
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
         for row in rows:
@@ -125,6 +133,7 @@ def process_import(rows, source_name, batch_id, imported_at, *, preview):
                     changed += inserted
                     reviews_added += inserted
                 if changed:
+                    categories_seen.add(row["category"])
                     accepted += 1
                     status = "valid"
                 else:
@@ -146,7 +155,7 @@ def process_import(rows, source_name, batch_id, imported_at, *, preview):
             "rows_seen": len(rows), "products_added": products_added, "reviews_added": reviews_added,
             "prices_added": prices_added, "accepted": accepted, "duplicates": duplicates,
             "duplicates_skipped": duplicates, "rejected": rejected, "distinct_products": len(products_seen),
-            "rows": details}
+            "rows": details, "category_keys": sorted(categories_seen)}
 
 
 def pending_reviews(model_version, limit):

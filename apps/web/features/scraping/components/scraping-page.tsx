@@ -325,8 +325,8 @@ export default function ScrapingPage() {
                 </div>
                 <p className="field-hint">
                   {!useBrowser
-                    ? "Mode API sangat cepat (ratusan ulasan per detik). Butuh Cookie Shopee jika terkena blokir 403."
-                    : "Mode browser menjalankan Chrome terisolasi untuk melewati bot-detection secara alami."}
+                    ? "Mode API mengambil ulasan langsung dari Shopee. Jika akses ditolak, periksa tautan dan sesi login."
+                    : "Jendela Chrome akan terbuka. Buka bagian Penilaian/Ulasan dan selesaikan login atau verifikasi jika diminta. Sesi browser berlaku untuk pekerjaan ini."}
                 </p>
               </div>
 
@@ -423,7 +423,7 @@ export default function ScrapingPage() {
 
               <div className="privacy-note" style={{ marginTop: 20 }}>
                 <ShieldCheck size={15} />
-                Data diekstrak langsung ke folder output lokal komputer Anda (<code>data/outputs/</code>).
+                Hasil disimpan sementara di komputer ini. Unduh CSV atau JSON untuk menyimpannya.
               </div>
             </div>
 
@@ -528,15 +528,15 @@ export default function ScrapingPage() {
                         Ingin menganalisis ulasan ini?
                       </strong>
                       <span style={{ fontSize: 11.5, color: "#c2410c" }}>
-                        Isi kategori, merek, dan model di Analisis &amp; Perbandingan, lalu unggah CSV ini untuk melihat rating dan ulasannya.
+                        CSV hasil ini dibuka langsung di Analisis. Lengkapi identitas produk, lalu periksa data sebelum menyimpan.
                       </span>
                     </div>
                     <a
-                      href="/decision-support"
+                      href={`/decision-support/?shopee_job=${encodeURIComponent(job!.id)}`}
                       className="secondary-button"
                       style={{ fontSize: 12, padding: "7px 12px", whiteSpace: "nowrap", border: "1px solid #ea580c", color: "#c2410c", textDecoration: "none", fontWeight: 700 }}
                     >
-                      Buka Analisis <ExternalLink size={12} style={{ marginLeft: 4 }} />
+                      Lanjut ke Analisis <ExternalLink size={12} style={{ marginLeft: 4 }} />
                     </a>
                   </div>
 

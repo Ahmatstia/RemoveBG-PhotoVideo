@@ -22,6 +22,7 @@ from playwright.sync_api import sync_playwright
 from removebg.domain import spreadsheet_row
 from removebg.infrastructure.shopee_session import get_saved_cookie_string
 from removebg.infrastructure.shopee_url import parse_shopee_url
+from removebg.infrastructure.shopee_review import normalize_shopee_rating
 
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
 
@@ -109,6 +110,7 @@ def scrape_with_playwright(
         def parse_ratings_list(ratings):
             added = 0
             for r in ratings:
+                r = normalize_shopee_rating(r)
                 star = r.get("rating_star", 0)
                 if star_filter > 0 and star != star_filter:
                     continue
@@ -200,7 +202,7 @@ def scrape_with_playwright(
 
             # Paginasi halaman selanjutnya lewat JavaScript click
             page_i = 1
-            max_pages = min(50, (max_reviews // 5) + 3)
+            max_pages = max_reviews
 
             while len(collected_reviews) < max_reviews and page_i <= max_pages:
                 clicked = page.evaluate("""() => {

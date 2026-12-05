@@ -40,10 +40,13 @@ def import_csv(client, text, preview=False, **identity):
     return client.post(path, files={"file": ("demo.csv", text)}, data=identity)
 
 
-def test_shopee_csv_to_catalog_with_combined_filters(client, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("id_field", "reply_field"), [
+    ("cmmtid", "Item_rating_reply"), ("cmtid", "ItemRatingReply"),
+])
+def test_shopee_csv_to_catalog_with_combined_filters(client, tmp_path, monkeypatch, id_field, reply_field):
     monkeypatch.setattr(shopee, "OUTPUTS", tmp_path)
     monkeypatch.setattr(shopee, "prepare_dirs", lambda: None)
-    ratings = [{"cmmtid": n, "rating_star": 4, "comment": comment, "images": images}
+    ratings = [{id_field: n, reply_field: {"comment": "terima kasih"}, "rating_star": 4, "comment": comment, "images": images}
                for n, (comment, images) in enumerate([("", ["pic"]), ("teks", []), ("+bagus", ["pic"])], 1)]
     responses = [Mock(status_code=200, text="ok"), Mock(status_code=200, text="ok")]
     responses[0].json.return_value = {"data": {"ratings": ratings}}
@@ -54,8 +57,14 @@ def test_shopee_csv_to_catalog_with_combined_filters(client, tmp_path, monkeypat
     result = shopee.run_shopee_scrape("https://shopee.co.id/product/1/2", 5,
                                      with_comment_only=True, with_media_only=True)
     raw = Path(result["path_csv"]).read_bytes()
-    assert next(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))["ulasan"] == "'+bagus"
-    assert json.loads(Path(result["path_json"]).read_text())[0]["ulasan"] == "+bagus"
+    exported = next(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+    assert exported["ulasan"] == "'+bagus"
+    assert exported["review_id"] == "3"
+    assert exported["respon_penjual"] == "terima kasih"
+    exported_json = json.loads(Path(result["path_json"]).read_text())[0]
+    assert exported_json["ulasan"] == "+bagus"
+    assert exported_json["review_id"] == 3
+    assert exported_json["respon_penjual"] == "terima kasih"
     assert import_csv(client, raw, preview=True).status_code == 400
     identity = {"category": "kamera", "brand": "A", "model": "B"}
     assert import_csv(client, raw, True, **identity).json()["accepted"] == 1
@@ -63,6 +72,20 @@ def test_shopee_csv_to_catalog_with_combined_filters(client, tmp_path, monkeypat
     assert import_csv(client, raw, **identity).json()["reviews_added"] == 1
     product = client.get(BASE + "/products/1").json()
     assert (product["reviews"][0]["text"], product["reviews"][0]["rating"]) == ("+bagus", 4)
+    assert product["reviews"][0]["source_url"] == "https://shopee.co.id/product/1/2"
+
+
+def test_import_reports_only_categories_with_new_data(client):
+    header = "category,brand,model\n"
+    assert import_csv(client, header + "kamera,A,K\n").json()["category_keys"] == ["kamera"]
+    rows = header + "kamera,A,K\naudio,A,T\nlaptop,,L\n"
+    preview = import_csv(client, rows, preview=True).json()
+    assert (preview["accepted"], preview["duplicates"], preview["rejected"]) == (1, 1, 1)
+    assert preview["category_keys"] == ["audio"]
+    assert client.get(BASE + "/products?category=audio").json()["total"] == 0
+    result = import_csv(client, rows).json()
+    assert result["category_keys"] == preview["category_keys"]
+    assert import_csv(client, rows).json()["category_keys"] == []
 
 
 def test_independent_observations_and_history(client):
@@ -84,6 +107,8 @@ def test_independent_observations_and_history(client):
     assert row["specs"] == {"ram": "16", "legacy": "yes"}
     detail = client.get(BASE + "/products/1").json()
     assert detail["specs"] == row["specs"]
+    for key in ("latest_price", "currency", "price_observed_at", "average_rating", "review_count"):
+        assert detail[key] == row[key]
     source = detail["specification_sources"][0]
     assert (source["value"], source["source_name"], len(detail["prices"])) == ("16", "Baru", 2)
     raw = head + "demo,A,B,,,14,32,,Undated\n"

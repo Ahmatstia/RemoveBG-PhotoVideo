@@ -1,13 +1,12 @@
 import csv
 import json
-import logging
 import re
-import shutil
 import threading
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -15,9 +14,35 @@ from removebg.application.service import safe_name
 from removebg.config import OUTPUTS, prepare_dirs
 from removebg.domain import Cancelled, spreadsheet_row
 from removebg.infrastructure.shopee_url import parse_shopee_url
+from removebg.infrastructure.shopee_review import normalize_shopee_rating
 
-logger = logging.getLogger(__name__)
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
+
+
+def read_ratings_response(status, response):
+    if status in {401, 403}:
+        raise ValueError(f"Shopee menolak akses ulasan (HTTP {status}). Buka produk di Shopee dan periksa status login atau permintaan verifikasi.")
+    if status == 429:
+        raise ValueError("Shopee membatasi frekuensi permintaan (HTTP 429). Tunggu sebelum mencoba kembali.")
+    if status != 200:
+        raise ValueError(f"Shopee merespons permintaan ulasan dengan HTTP {status}.")
+    try:
+        payload = response.json()
+    except Exception as error:
+        raise ValueError("Respons ulasan Shopee berupa halaman atau data non-JSON. Periksa apakah situs meminta login atau verifikasi.") from error
+    if not isinstance(payload, dict):
+        raise ValueError("Format respons ulasan Shopee berubah. Respons utama harus berupa objek JSON.")
+    code = payload.get("error")
+    if code not in (None, 0, "0", False):
+        code_label = str(code) if re.fullmatch(r"[0-9]{1,20}", str(code)) else "tidak dikenal"
+        raise ValueError(f"Shopee menolak permintaan ulasan (kode {code_label}). Periksa halaman Shopee untuk status login atau verifikasi.")
+    data = payload.get("data")
+    if not isinstance(data, dict) or "ratings" not in data or (data["ratings"] is not None and not isinstance(data["ratings"], list)):
+        raise ValueError("Respons Shopee tidak memiliki daftar ratings. Format layanan atau status sesi perlu diperiksa.")
+    ratings = data["ratings"] or []
+    if not all(isinstance(item, dict) for item in ratings):
+        raise ValueError("Format baris ulasan Shopee tidak sesuai. Daftar ratings harus berisi objek ulasan.")
+    return [normalize_shopee_rating(rating) for rating in ratings]
 
 
 def run_shopee_scraping_api(
@@ -85,22 +110,7 @@ def run_shopee_scraping_api(
         except Exception as exc:
             raise ValueError(f"Koneksi ke Shopee gagal: {exc}") from exc
 
-        if response.status_code == 403 or (response.status_code == 200 and "error" in response.text and "90309999" in response.text):
-            raise ValueError(
-                "Shopee membatasi ulasan untuk sesi ini (Error 90309999). "
-                "Gunakan mode Browser Otomatis (Playwright) atau perbarui Cookie Shopee login Anda."
-            )
-
-        if response.status_code != 200:
-            raise ValueError(f"Shopee merespons dengan status HTTP {response.status_code}.")
-
-        try:
-            res_json = response.json()
-        except Exception:
-            raise ValueError("Respon Shopee bukan format JSON yang valid.")
-
-        data = res_json.get("data") or {}
-        ratings = data.get("ratings") or []
+        ratings = read_ratings_response(response.status_code, response)
         if not ratings:
             break
 
@@ -172,7 +182,7 @@ def run_shopee_scraping_playwright(
     cancel: threading.Event,
 ):
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout, sync_playwright
     except ImportError:
         raise ValueError("Playwright belum terpasang.")
 
@@ -187,11 +197,7 @@ def run_shopee_scraping_playwright(
         use_chrome_channel = chrome_exe.is_file()
 
         launch_kwargs = {
-            "headless": True,
-            "args": [
-                "--disable-blink-features=AutomationControlled",
-                "--no-sandbox",
-            ],
+            "headless": False,
         }
         if use_chrome_channel:
             launch_kwargs["channel"] = "chrome"
@@ -199,7 +205,6 @@ def run_shopee_scraping_playwright(
         browser = p.chromium.launch(**launch_kwargs)
         context = browser.new_context(
             viewport={"width": 1280, "height": 850},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         )
 
         # Inject cookie jika ada
@@ -221,26 +226,35 @@ def run_shopee_scraping_playwright(
                 try:
                     context.add_cookies(cookie_list)
                 except Exception as exc:
-                    logger.warning(f"Gagal menambahkan cookie ke Playwright: {exc}")
-
-        # Mask webdriver
-        context.add_init_script("""
-            Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-            window.navigator.chrome = { runtime: {} };
-        """)
+                    browser.close()
+                    raise ValueError("Cookie tidak berhasil dipasang di browser. Salin ulang seluruh nilai header Cookie.") from exc
 
         page = context.new_page()
 
+        received_ids = set()
+        received_rows = filtered_rows = missing_ids = 0
+        received_columns = set()
+
         def parse_ratings_list(ratings):
+            nonlocal received_rows, filtered_rows, missing_ids
             added = 0
+            received_rows += len(ratings)
             for r in ratings:
+                received_columns.update(key for key in r if re.fullmatch(r"[a-zA-Z0-9_]{1,40}", key))
+                cmmtid = r.get("cmmtid")
+                if not isinstance(cmmtid, (int, str)) or not cmmtid:
+                    missing_ids += 1
+                    continue
+                received_ids.add(str(cmmtid))
                 # Apply filter jika dispesifikasikan
                 star = r.get("rating_star", 0)
                 if star_filter > 0 and star != star_filter:
+                    filtered_rows += 1
                     continue
                 
                 comment = (r.get("comment") or "").strip()
                 if with_comment_only and not comment:
+                    filtered_rows += 1
                     continue
 
                 image_hashes = r.get("images") or []
@@ -248,11 +262,11 @@ def run_shopee_scraping_playwright(
                 video_urls = [v.get("url") for v in (r.get("videos") or []) if isinstance(v, dict) and v.get("url")]
 
                 if with_media_only and not (image_urls or video_urls):
+                    filtered_rows += 1
                     continue
 
-                cmmtid = r.get("cmmtid")
-                if cmmtid and cmmtid not in seen_ids:
-                    seen_ids.add(cmmtid)
+                if str(cmmtid) not in seen_ids:
+                    seen_ids.add(str(cmmtid))
                     variant = ""
                     product_items = r.get("product_items") or []
                     if product_items and isinstance(product_items, list):
@@ -288,84 +302,114 @@ def run_shopee_scraping_playwright(
                     added += 1
             return added
 
+        ratings_responses = 0
+        response_error = None
+        page_has_new_reviews = False
+
         def handle_response(response):
-            if "get_ratings" in response.url and response.status == 200:
+            nonlocal ratings_responses, response_error, page_has_new_reviews
+            parsed = urlsplit(response.url)
+            if parsed.hostname not in {"shopee.co.id", "www.shopee.co.id"} or "get_ratings" not in parsed.path:
+                return
+            ratings_responses += 1
+            try:
+                previous_ids = len(received_ids)
+                ratings = read_ratings_response(response.status, response)
+                parse_ratings_list(ratings)
+                page_has_new_reviews = len(received_ids) > previous_ids
+                progress(
+                    min(0.95, 0.3 + len(collected_reviews) / max_reviews * 0.65),
+                    f"Respons ulasan {ratings_responses} diterima. Halaman ini {len(ratings)} baris, total mentah {received_rows}, tersimpan {len(collected_reviews)}, tersaring {filtered_rows}, ID hilang {missing_ids}.",
+                )
+                if missing_ids:
+                    columns = ", ".join(sorted(received_columns)[:15])
+                    raise ValueError(f"Shopee mengirim {missing_ids} baris ulasan tanpa cmmtid yang valid. Parser perlu disesuaikan dengan struktur respons. Nama kolom yang diterima — {columns}.")
+            except ValueError as error:
+                response_error = str(error)
+            except (TypeError, AttributeError):
+                response_error = "Format baris ulasan Shopee tidak dapat dibaca. Struktur layanan perlu diperiksa."
+
+        def wait_for_ratings(previous, *, interactive=False):
+            attempts = 240 if interactive else 30
+            for _ in range(attempts):
+                if cancel.is_set():
+                    raise Cancelled("Proses dibatalkan.")
+                if response_error:
+                    raise ValueError(response_error)
+                if ratings_responses > previous:
+                    return
                 try:
-                    res_json = response.json()
-                    ratings = res_json.get("data", {}).get("ratings") or []
-                    parse_ratings_list(ratings)
-                except Exception:
-                    pass
+                    page.wait_for_timeout(500)
+                except PlaywrightError as error:
+                    raise ValueError("Jendela browser Shopee ditutup atau koneksinya terputus sebelum ulasan diterima.") from error
+            seconds = attempts // 2
+            raise ValueError(f"Browser belum menerima respons ulasan get_ratings setelah {seconds} detik. Buka bagian Penilaian/Ulasan pada jendela Chrome MyTools. Jika ulasan terlihat tetapi tetap gagal, format layanan perlu diperiksa.")
 
         page.on("response", handle_response)
 
         try:
             progress(0.15, "Membuka halaman produk Shopee…")
             try:
-                page.goto(canonical_url, wait_until="commit", timeout=20000)
-            except Exception:
-                pass
-            page.wait_for_timeout(3000)
+                response = page.goto(canonical_url, wait_until="domcontentloaded", timeout=30000)
+            except PlaywrightError as error:
+                raise ValueError("Halaman produk gagal dimuat di browser. Periksa koneksi dan akses halaman Shopee.") from error
+            if response and response.status >= 400:
+                raise ValueError(f"Halaman produk Shopee membalas HTTP {response.status}.")
+            page.wait_for_timeout(1000)
+            needs_login = any(part in urlsplit(page.url).path.lower() for part in ("/login", "/verify", "/captcha"))
+            if response_error:
+                raise ValueError(response_error)
+            if needs_login:
+                progress(0.25, "Selesaikan login atau verifikasi langsung di jendela Chrome MyTools, lalu buka bagian Penilaian/Ulasan. Menunggu maksimal 120 detik…")
+            else:
+                progress(0.25, "Menggulir ke bagian ulasan pembeli…")
+                try:
+                    page.locator(".product-ratings").scroll_into_view_if_needed(timeout=10000)
+                except PlaywrightTimeout:
+                    for _ in range(8):
+                        if cancel.is_set():
+                            raise Cancelled("Proses dibatalkan.")
+                        if response_error:
+                            raise ValueError(response_error)
+                        page.mouse.wheel(0, 600)
+                        page.wait_for_timeout(700)
+                if not ratings_responses:
+                    progress(0.25, "Buka bagian Penilaian/Ulasan di jendela Chrome MyTools. Periksa apakah halaman meminta login atau verifikasi. Menunggu maksimal 120 detik…")
 
-            # Dismiss modal popup / overlay jika ada
-            try:
-                page.keyboard.press("Escape")
-                page.evaluate("() => { const m = document.querySelector('#modal'); if (m) m.remove(); }")
-            except Exception:
-                pass
+            wait_for_ratings(0, interactive=True)
 
-            # Scroll ke ulasan
-            progress(0.25, "Menggulir ke bagian ulasan pembeli…")
-            for y in range(800, 5200, 600):
-                if cancel.is_set():
-                    raise Cancelled("Proses dibatalkan.")
-                page.mouse.wheel(0, 600)
-                page.wait_for_timeout(700)
-
-            # Berikan waktu agar ulasan halaman pertama selesai dimuat
-            page.wait_for_timeout(2000)
-
-            # Paginasi klik tombol Next via JS agar terhindar dari overlay pointer events
-            max_pages = min(50, (max_reviews // 5) + 3)
             page_i = 1
-
+            max_pages = max_reviews
             while len(collected_reviews) < max_reviews and page_i <= max_pages:
                 if cancel.is_set():
                     raise Cancelled("Proses dibatalkan.")
-
+                if response_error:
+                    raise ValueError(response_error)
                 progress(
                     min(0.95, 0.3 + (len(collected_reviews) / max_reviews) * 0.65),
                     f"Mengambil ulasan Shopee ({len(collected_reviews)}/{max_reviews})…",
                 )
-
-                clicked = page.evaluate("""() => {
-                    const btn = document.querySelector('.shopee-page-controller button.shopee-icon-button--right');
-                    if (btn && !btn.disabled) {
-                        btn.click();
-                        return true;
-                    }
-                    return false;
-                }""")
-
-                if not clicked:
-                    # Coba klik berdasarkan nomor halaman jika tombol panah tidak ada
-                    next_page_num = page_i + 1
-                    clicked = page.evaluate(f"""() => {{
-                        const btns = Array.from(document.querySelectorAll('.shopee-page-controller button'));
-                        const target = btns.find(b => b.innerText.trim() === '{next_page_num}');
-                        if (target) {{
-                            target.click();
-                            return true;
-                        }}
-                        return false;
-                    }}""")
-
-                if not clicked:
-                    # Tidak ada halaman berikutnya lagi
+                if not page_has_new_reviews:
                     break
-
+                next_button = page.locator(".shopee-page-controller button.shopee-icon-button--right").first
+                if not next_button.count():
+                    next_button = page.locator(".shopee-page-controller").get_by_role("button", name=str(page_i + 1), exact=True).first
+                if not next_button.count() or not next_button.is_enabled():
+                    break
+                previous = ratings_responses
+                try:
+                    next_button.click(timeout=10000)
+                except PlaywrightError as error:
+                    raise ValueError("Tombol halaman ulasan belum dapat diklik. Halaman mungkin tertutup dialog atau meminta verifikasi.") from error
                 page_i += 1
-                page.wait_for_timeout(2500)
+                wait_for_ratings(previous)
+
+            if response_error:
+                raise ValueError(response_error)
+            if not collected_reviews:
+                if received_rows == 0:
+                    raise ValueError(f"Shopee mengirim daftar ratings kosong dalam {ratings_responses} respons. Tidak ada baris ulasan yang tersedia untuk diproses. Periksa apakah ulasan terlihat pada jendela Chrome MyTools.")
+                raise ValueError(f"Shopee mengirim {received_rows} baris ulasan, tetapi {filtered_rows} baris tersaring oleh pilihan rating, teks, atau media.")
 
         finally:
             browser.close()
@@ -396,51 +440,24 @@ def run_shopee_scrape(
 
     effective_cookie = (cookies or "").strip()
     prepare_dirs()
+    progress(0.02, "Memeriksa tautan produk Shopee…")
+    scraper = run_shopee_scraping_playwright if use_browser else run_shopee_scraping_api
+    reviews = scraper(
+        shop_id=shop_id,
+        item_id=item_id,
+        max_reviews=max_reviews,
+        star_filter=star_filter,
+        with_media_only=with_media_only,
+        with_comment_only=with_comment_only,
+        cookies=effective_cookie,
+        progress=progress,
+        cancel=cancel,
+    )
+    if not reviews:
+        raise ValueError("Tidak ada ulasan yang dikembalikan atau memenuhi filter pilihan. Periksa jumlah ulasan produk dan filter rating, teks, serta media.")
+
     job_dir = OUTPUTS / uuid.uuid4().hex[:12]
     job_dir.mkdir(parents=True, exist_ok=True)
-
-    progress(0.02, "Memeriksa tautan produk Shopee…")
-    reviews = []
-
-    if not use_browser:
-        try:
-            reviews = run_shopee_scraping_api(
-                shop_id=shop_id,
-                item_id=item_id,
-                max_reviews=max_reviews,
-                star_filter=star_filter,
-                with_media_only=with_media_only,
-                with_comment_only=with_comment_only,
-                cookies=effective_cookie,
-                progress=progress,
-                cancel=cancel,
-            )
-        except Cancelled:
-            raise
-        except Exception as exc:
-            logger.info(f"API mode tidak berhasil ({exc}), beralih otomatis ke Playwright browser.")
-            reviews = []
-
-    # Jika mode Playwright dipilih atau jika API mode memerlukan browser context
-    if not reviews:
-        reviews = run_shopee_scraping_playwright(
-            shop_id=shop_id,
-            item_id=item_id,
-            max_reviews=max_reviews,
-            star_filter=star_filter,
-            with_media_only=with_media_only,
-            with_comment_only=with_comment_only,
-            cookies=effective_cookie,
-            progress=progress,
-            cancel=cancel,
-        )
-
-    if not reviews:
-        shutil.rmtree(job_dir, ignore_errors=True)
-        raise ValueError(
-            "Gagal mengambil ulasan produk Shopee. Pastikan Cookie login Shopee masih aktif dan valid."
-        )
-
     title = safe_name(output_name, f"ulasan-shopee-{shop_id}-{item_id}")
     csv_path = job_dir / f"{title}.csv"
     json_path = job_dir / f"{title}.json"
@@ -448,8 +465,10 @@ def run_shopee_scrape(
     fieldnames = [
         "review_id", "username", "rating_bintang", "tanggal", "varian",
         "ulasan", "jumlah_foto", "link_foto", "jumlah_video", "link_video",
-        "respon_penjual", "like_count",
+        "respon_penjual", "like_count", "source_url",
     ]
+    for review in reviews:
+        review["source_url"] = f"https://shopee.co.id/product/{shop_id}/{item_id}"
 
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)

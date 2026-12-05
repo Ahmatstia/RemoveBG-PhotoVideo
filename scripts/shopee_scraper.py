@@ -28,6 +28,7 @@ import requests
 from removebg.domain import spreadsheet_row
 from removebg.infrastructure.shopee_session import get_saved_cookie_string
 from removebg.infrastructure.shopee_url import parse_shopee_url
+from removebg.infrastructure.shopee_review import normalize_shopee_rating
 
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
 
@@ -113,6 +114,7 @@ class ShopeeReviewScraper:
                     break
 
                 for r in ratings:
+                    r = normalize_shopee_rating(r)
                     # Ambil varian produk jika ada
                     variant = ""
                     product_items = r.get("product_items") or []
