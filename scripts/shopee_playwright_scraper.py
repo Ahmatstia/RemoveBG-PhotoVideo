@@ -20,6 +20,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 from removebg.domain import spreadsheet_row
+from removebg.config import SHOPEE_PAGE_DELAY_SECONDS
 from removebg.infrastructure.shopee_session import get_saved_cookie_string
 from removebg.infrastructure.shopee_url import parse_shopee_url
 from removebg.infrastructure.shopee_review import normalize_shopee_rating
@@ -42,6 +43,11 @@ def scrape_with_playwright(
         print("[!] URL produk Shopee tidak valid. Pastikan memuat ID Toko dan ID Produk.")
         return []
 
+    if max_reviews == 0:
+        max_reviews = None
+    if max_reviews is None:
+        star_filter, with_media, with_comment = 0, False, False
+    interrupted = False
     canonical_url = f"https://shopee.co.id/product/{shop_id}/{item_id}"
     effective_cookie = cookie.strip()
 
@@ -49,7 +55,7 @@ def scrape_with_playwright(
     print("      SHOPEE SCRAPER - AUTOMATED BROWSER (PLAYWRIGHT)       ")
     print("=" * 60)
     print(f"[*] URL Canonical: {canonical_url}")
-    print(f"[*] Target Ulasan: {max_reviews}")
+    print(f"[*] Target Ulasan: {max_reviews or 'semua yang tersedia'}")
     print(f"[*] Filter Bintang: {star_filter or 'Semua'}")
     print(f"[*] Mode Headless: {headless}")
     print(f"[*] Cookie sesi terdeteksi: {'Ya' if effective_cookie else 'Tidak'}")
@@ -164,7 +170,7 @@ def scrape_with_playwright(
                     }
                     collected_reviews.append(review_item)
                     added += 1
-                    print(f"[+] Berhasil mengambil {len(collected_reviews)}/{max_reviews} ulasan...")
+                    print(f"[+] Berhasil mengambil {len(collected_reviews)}/{max_reviews or 'semua yang tersedia'} ulasan...")
             return added
 
         def handle_response(response):
@@ -202,9 +208,10 @@ def scrape_with_playwright(
 
             # Paginasi halaman selanjutnya lewat JavaScript click
             page_i = 1
-            max_pages = max_reviews
-
-            while len(collected_reviews) < max_reviews and page_i <= max_pages:
+            while max_reviews is None or len(collected_reviews) < max_reviews:
+                previous_ids = len(seen_ids)
+                print(f"[*] Jeda {SHOPEE_PAGE_DELAY_SECONDS} detik sebelum halaman berikutnya…")
+                page.wait_for_timeout(SHOPEE_PAGE_DELAY_SECONDS * 1000)
                 clicked = page.evaluate("""() => {
                     const btn = document.querySelector('.shopee-page-controller button.shopee-icon-button--right');
                     if (btn && !btn.disabled) {
@@ -227,18 +234,26 @@ def scrape_with_playwright(
                     }}""")
 
                 if not clicked:
+                    if max_reviews is None:
+                        last_button = page.locator('.shopee-page-controller button.shopee-icon-button--right').first
+                        if not last_button.count() or not last_button.is_disabled():
+                            raise ValueError("Kontrol halaman terakhir tidak dapat dikonfirmasi. Hasil parsial tersedia.")
                     break
 
                 page_i += 1
                 page.wait_for_timeout(2500)
+                if len(seen_ids) == previous_ids:
+                    raise ValueError("Halaman ulasan berulang atau kosong. Akhir penelusuran belum dapat dipastikan.")
 
         except Exception as e:
+            interrupted = True
             print(f"[!] Terjadi kesalahan navigasi: {e}")
         finally:
             browser.close()
 
     final_reviews = collected_reviews[:max_reviews]
-    print(f"\n[✓] Selesai! Berhasil mengumpulkan {len(final_reviews)} ulasan.")
+    label = "Hasil parsial" if interrupted else "Penelusuran halaman selesai"
+    print(f"\n[✓] {label}. Mengumpulkan {len(final_reviews)} ulasan.")
 
     if final_reviews:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -269,7 +284,7 @@ def scrape_with_playwright(
 def main():
     parser = argparse.ArgumentParser(description="Scrape ulasan Shopee dengan Playwright Browser.")
     parser.add_argument("--url", type=str, required=True, help="URL produk Shopee")
-    parser.add_argument("--limit", type=int, default=50, help="Jumlah ulasan target (default: 50)")
+    parser.add_argument("--limit", type=int, default=50, help="Jumlah ulasan target, 0 untuk semua (default: 50)")
     parser.add_argument("--headless", action="store_true", help="Jalankan headless")
     parser.add_argument("--use-saved-cookie", action="store_true", help="Gunakan sesi yang tersimpan di PC ini")
     parser.add_argument("--cookie", type=str, default="", help="Cookie sesi Shopee login (opsional)")

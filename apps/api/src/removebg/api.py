@@ -540,7 +540,13 @@ def run_job(job, payload):
                     "title": result["title"],
                     "total": result["total_reviews"],
                     "preview_rows": result.get("preview_rows", []),
+                    "complete": result.get("complete", True),
+                    "all_reviews": result.get("all_reviews", False),
+                    "stop_reason": result.get("stop_reason", ""),
                 }
+                if not metadata["complete"]:
+                    final_state = "partial"
+                final_message = result.get("message") or final_message
             else:
                 raise ValueError("Jenis pekerjaan tidak dikenal.")
             with state_lock:

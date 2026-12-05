@@ -40,6 +40,53 @@ def import_csv(client, text, preview=False, **identity):
     return client.post(path, files={"file": ("demo.csv", text)}, data=identity)
 
 
+@pytest.mark.parametrize("target", [0, 50, 1000])
+def test_scraping_target_reaches_worker_without_network_requests(client, monkeypatch, target):
+    import threading
+
+    received = []
+    started = threading.Event()
+
+    def worker(job, payload):
+        received.append(payload)
+        started.set()
+
+    monkeypatch.setattr(api, "run_job", worker)
+    result = client.post("/api/jobs", data={"payload": json.dumps({
+        "kind": "scraping", "url": "https://shopee.co.id/product/1/2",
+        "limit": target, "use_browser": True,
+    })})
+    assert result.status_code == 200
+    assert started.wait(2)
+    assert received[0]["limit"] == target
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_scraping_job_reports_partial_results_and_keeps_files_downloadable(client, monkeypatch, tmp_path, complete):
+    csv_file, json_file = tmp_path / "result.csv", tmp_path / "result.json"
+    csv_file.write_text("review_id,ulasan\n1,contoh\n", encoding="utf-8")
+    json_file.write_text("[]")
+    monkeypatch.setattr(api, "run_shopee_scrape", lambda **_: {
+        "title": "contoh", "total_reviews": 1, "path_csv": str(csv_file), "path_json": str(json_file),
+        "preview_rows": [], "all_reviews": True, "complete": complete,
+        "stop_reason": "" if complete else "HTTP 429", "message": "Selesai" if complete else "Hasil parsial. HTTP 429",
+    })
+    response = client.post("/api/jobs", data={"payload": json.dumps({
+        "kind": "scraping", "url": "https://shopee.co.id/product/1/2", "limit": 0, "use_browser": True,
+    })})
+    assert response.status_code == 200
+    job_id = response.json()["id"]
+    for _ in range(100):
+        job = client.get("/api/jobs/" + job_id).json()
+        if job["state"] not in {"queued", "running"}:
+            break
+        time.sleep(.01)
+    assert job["state"] == ("completed" if complete else "partial")
+    assert job["result"]["complete"] is complete
+    assert job["result"]["all_reviews"] is True
+    assert client.get(job["result"]["files"]["csv"]["url"]).content == csv_file.read_bytes()
+
+
 @pytest.mark.parametrize(("id_field", "reply_field"), [
     ("cmmtid", "Item_rating_reply"), ("cmtid", "ItemRatingReply"),
 ])

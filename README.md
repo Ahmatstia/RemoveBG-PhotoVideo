@@ -22,6 +22,8 @@ Web app Windows lokal untuk menghapus latar video/foto, membuat transkrip multil
 
 Untuk mengedit tampilan dengan auto-refresh, jalankan `npm run dev` dari folder utama project. Perintah ini menyalakan API Python dan Next.js dev server bersama-sama; buka http://127.0.0.1:3000. Perubahan tampilan langsung diperbarui. Untuk penggunaan biasa, jalankan run.bat.
 
+Pada **Scraping ulasan Shopee**, pilih **Semua ulasan yang tersedia** untuk menelusuri hingga halaman terakhir dengan jeda 3 detik antarhalaman. Mode ini mencakup seluruh rating, termasuk ulasan tanpa teks atau media. Jika dibatalkan, koneksi gagal, atau layanan membatasi akses setelah data terkumpul, hasil CSV/JSON tersedia dengan status **hasil parsial**. Penelusuran mengikuti halaman yang dapat diakses pada sesi tersebut. Di CLI, gunakan `--limit 0` untuk mode semua.
+
 Model diunduh dari repositori resmi pada pemakaian pertama dan disimpan di folder models. Setelah model tersimpan, penghapusan latar dan transkripsi file lokal bisa dijalankan tanpa internet; mengambil konten dari platform video tetap memerlukan internet. API hanya mendengarkan di 127.0.0.1 dan tidak membuka akses jaringan lokal.
 
 ### Transkrip dan unduhan YouTube

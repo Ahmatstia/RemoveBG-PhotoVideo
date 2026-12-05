@@ -26,7 +26,7 @@ type PreviewReview = {
 type ScrapingJob = {
   id: string;
   kind: "scraping";
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  state: "queued" | "running" | "partial" | "completed" | "failed" | "cancelled";
   progress: number;
   message: string;
   error?: string | null;
@@ -38,6 +38,9 @@ type ScrapingJob = {
   result?: {
     title?: string;
     total?: number;
+    complete?: boolean;
+    all_reviews?: boolean;
+    stop_reason?: string;
     preview_rows?: PreviewReview[];
     files: Record<string, FileResult>;
   } | null;
@@ -101,7 +104,7 @@ export default function ScrapingPage() {
   }, []);
 
   useEffect(() => {
-    if (!job || ["completed", "failed", "cancelled"].includes(job.state)) return;
+    if (!job || ["partial", "completed", "failed", "cancelled"].includes(job.state)) return;
     let active = true;
     let timer: number;
     const poll = async () => {
@@ -177,7 +180,7 @@ export default function ScrapingPage() {
     }
   }
 
-  const jobResult = job?.state === "completed" ? job.result : null;
+  const jobResult = job?.state === "completed" || job?.state === "partial" ? job.result : null;
   const currentJobActive = job?.state === "queued" || job?.state === "running";
   const files = jobResult?.files;
   const previewRows = jobResult?.preview_rows || [];
@@ -252,14 +255,22 @@ export default function ScrapingPage() {
                   id="review-limit"
                   className="control select-control"
                   value={limit}
-                  onChange={(e) => setLimit(Number(e.target.value))}
+                  onChange={(e) => {
+                    const target = Number(e.target.value);
+                    setLimit(target);
+                    if (target === 0) { setStar(0); setCommentOnly(false); setMediaOnly(false); }
+                  }}
                 >
                   <option value={20}>20 ulasan (Cepat)</option>
                   <option value={50}>50 ulasan (Rekomendasi)</option>
                   <option value={100}>100 ulasan</option>
                   <option value={200}>200 ulasan</option>
-                  <option value={500}>500 ulasan (Maksimal batch)</option>
+                  <option value={500}>500 ulasan</option>
+                  <option value={1000}>1.000 ulasan</option>
+                  <option value={0}>Semua ulasan yang tersedia</option>
                 </select>
+                <p className="field-hint">Jeda otomatis 3 detik antarhalaman. Proses berhenti saat target tercapai atau halaman ulasan berakhir. Jumlah hasil mengikuti ulasan yang tersedia dan filter pilihan.</p>
+                {limit === 0 && <p className="field-hint">Mode semua mencakup seluruh rating, termasuk ulasan tanpa teks atau media. Total akhir diketahui setelah penelusuran halaman selesai. Jika terhenti, hasil yang sudah terkumpul tersedia sebagai hasil parsial.</p>}
               </div>
 
               <div className="field">
@@ -270,6 +281,7 @@ export default function ScrapingPage() {
                   id="star-filter"
                   className="control select-control"
                   value={star}
+                  disabled={limit === 0}
                   onChange={(e) => setStar(Number(e.target.value))}
                 >
                   <option value={0}>Semua Rating (Bintang 1 - 5)</option>
@@ -288,6 +300,7 @@ export default function ScrapingPage() {
                     <input
                       type="checkbox"
                       checked={commentOnly}
+                      disabled={limit === 0}
                       onChange={(e) => setCommentOnly(e.target.checked)}
                     />
                     Hanya yang ada teks komentar
@@ -296,6 +309,7 @@ export default function ScrapingPage() {
                     <input
                       type="checkbox"
                       checked={mediaOnly}
+                      disabled={limit === 0}
                       onChange={(e) => setMediaOnly(e.target.checked)}
                     />
                     Hanya yang ada foto / video
@@ -415,9 +429,10 @@ export default function ScrapingPage() {
               )}
 
               {showResult && jobResult && (
-                <div className="success-box" style={{ marginTop: 14 }}>
+                <div className={job?.state === "partial" ? "error-box" : "success-box"} style={{ marginTop: 14 }}>
                   <Check size={14} style={{ verticalAlign: "-3px", marginRight: 5 }} />
-                  Berhasil mengekstrak <strong>{jobResult.total} ulasan</strong>!
+                  {job?.state === "partial" ? "Hasil parsial tersedia" : "Hasil ekstraksi tersedia"} · <strong>{jobResult.total} ulasan</strong>
+                  {jobResult.stop_reason && <p>{jobResult.stop_reason}</p>}
                 </div>
               )}
 
@@ -445,6 +460,7 @@ export default function ScrapingPage() {
                   busy={busy}
                   featureTitle="Scraping Ulasan Shopee"
                   onViewResult={() => setShowResult(true)}
+                  hasPartialResult={job?.state === "partial" && Boolean(files?.csv)}
                   onCancel={cancelJob}
                 />
               ) : showResult && jobResult && files ? (
@@ -452,7 +468,7 @@ export default function ScrapingPage() {
                   <div className="result-nav-bar">
                     <div className="result-status-pill">
                       <Check size={14} strokeWidth={3} />
-                      <span>{jobResult.total} ulasan berhasil diekstrak</span>
+                      <span>{jobResult.total} ulasan · {job?.state === "partial" ? "hasil parsial" : jobResult.all_reviews ? "penelusuran halaman selesai" : "ekstraksi selesai"}</span>
                     </div>
                     <button
                       type="button"

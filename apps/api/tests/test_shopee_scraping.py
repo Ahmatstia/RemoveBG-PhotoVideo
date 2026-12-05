@@ -174,8 +174,9 @@ def test_repeated_ratings_page_stops_pagination(browser):
     button.click.assert_called_once()
 
 
-def test_current_format_collects_500_reviews_across_six_row_pages(browser):
-    _, _, _, section, button, events = browser
+@pytest.mark.parametrize("target", [100, 500, 1000])
+def test_current_format_collects_exact_target_with_delay_across_six_row_pages(browser, target):
+    _, _, page, section, button, events = browser
     button.count.return_value = 1
     button.is_enabled.return_value = True
     page_number = 0
@@ -189,12 +190,212 @@ def test_current_format_collects_500_reviews_across_six_row_pages(browser):
             for row_id in range(first_id, first_id + 6)
         ]}}))
 
+    def next_page(**kwargs):
+        assert page.wait_for_timeout.call_args_list[-6:] == [
+            ((500,), {}),
+        ] * 6
+        send_page(**kwargs)
+
     section.scroll_into_view_if_needed.side_effect = send_page
+    button.click.side_effect = next_page
+    messages = []
+    rows = shopee.run_shopee_scraping_playwright(1, 2, target, 0, False, False, "",
+                                               lambda _, message: messages.append(message), threading.Event())
+    assert [row["review_id"] for row in rows] == list(range(1, target + 1))
+    assert page_number == (target + 5) // 6
+    assert button.click.call_count == page_number - 1
+    assert sum("Jeda 3 detik" in message for message in messages) == page_number - 1
+    assert any(f"tersimpan {target}," in message for message in messages)
+
+
+@pytest.mark.parametrize("cancel_on_wait", [1, 6])
+def test_browser_cancellation_during_page_delay_does_not_request_another_page(browser, cancel_on_wait):
+    chrome, _, page, section, button, events = browser
+    button.count.return_value = 1
+    button.is_enabled.return_value = True
+    cancel = threading.Event()
+    section.scroll_into_view_if_needed.side_effect = lambda **_: events["response"](
+        response(payload={"data": {"ratings": [
+            {"cmtid": 1, "rating_star": 4, "comment": "contoh"},
+        ]}}))
+
+    pauses = []
+
+    def wait(delay):
+        if delay == 500:
+            pauses.append(delay)
+            if len(pauses) == cancel_on_wait:
+                cancel.set()
+
+    page.wait_for_timeout.side_effect = wait
+    with pytest.raises(shopee.Cancelled):
+        shopee.run_shopee_scraping_playwright(1, 2, 1000, 0, False, False, "",
+                                            lambda *_: None, cancel)
+    button.click.assert_not_called()
+    chrome.close.assert_called_once()
+
+
+def test_api_1000_reviews_pauses_between_requests_and_exports_exact_target(tmp_path, monkeypatch):
+    import csv
+    import json
+    from pathlib import Path
+    from urllib.parse import parse_qs, urlsplit
+
+    session = Mock()
+    session.get.side_effect = [
+        Mock(status_code=200, json=Mock(return_value={"data": {"ratings": [
+            {"cmtid": index, "rating_star": 5, "comment": "contoh"}
+            for index in range(start, start + 50)
+        ]}}))
+        for start in range(1, 1001, 50)
+    ]
+    monkeypatch.setattr(shopee.requests, "Session", lambda: session)
+    monkeypatch.setattr(shopee, "OUTPUTS", tmp_path)
+    monkeypatch.setattr(shopee, "prepare_dirs", lambda: None)
+    cancel = Mock(spec=threading.Event)
+    cancel.is_set.return_value = False
+    cancel.wait.return_value = False
+    result = shopee.run_shopee_scrape("https://shopee.co.id/product/1/2", max_reviews=1000, cancel=cancel)
+    assert result["total_reviews"] == 1000
+    records = list(csv.DictReader(Path(result["path_csv"]).read_text(encoding="utf-8-sig").splitlines()))
+    assert [row["review_id"] for row in records] == list(map(str, range(1, 1001)))
+    assert len(json.loads(Path(result["path_json"]).read_text(encoding="utf-8"))) == 1000
+    assert [parse_qs(urlsplit(call.args[0]).query)["offset"] for call in session.get.call_args_list] == [
+        [str(offset)] for offset in range(0, 1000, 50)
+    ]
+    assert cancel.wait.call_count == 19
+    assert all(call.args == (3,) for call in cancel.wait.call_args_list)
+
+
+@pytest.mark.parametrize("cancel_during_delay", [False, True])
+def test_api_stops_on_rate_limit_or_cancellation_without_retry(monkeypatch, cancel_during_delay):
+    session = Mock()
+    session.get.side_effect = [
+        Mock(status_code=200, json=Mock(return_value={"data": {"ratings": [
+            {"cmtid": 1, "rating_star": 5, "comment": "contoh"},
+        ]}})),
+        Mock(status_code=429),
+    ]
+    monkeypatch.setattr(shopee.requests, "Session", lambda: session)
+    cancel = Mock(spec=threading.Event)
+    cancel.is_set.return_value = False
+    cancel.wait.return_value = cancel_during_delay
+    expected = shopee.Cancelled if cancel_during_delay else ValueError
+    with pytest.raises(expected):
+        shopee.run_shopee_scraping_api(1, 2, 1000, 0, False, False, "",
+                                     lambda *_: None, cancel)
+    assert session.get.call_count == (1 if cancel_during_delay else 2)
+    cancel.wait.assert_called_once_with(3)
+
+
+@pytest.mark.parametrize("ending", ["disabled", "empty", "repeat", "rate_limit", "cancel", "missing_control", "browser_closed"])
+def test_all_browser_reviews_export_complete_or_partial_with_explicit_reason(browser, tmp_path, monkeypatch, ending):
+    import csv
+    import json
+    from pathlib import Path
+
+    _, _, page, section, button, events = browser
+    monkeypatch.setattr(shopee, "OUTPUTS", tmp_path)
+    monkeypatch.setattr(shopee, "prepare_dirs", lambda: None)
+    requested = []
+    cancel = threading.Event()
+    pages = 205 if ending in {"disabled", "empty"} else 1
+
+    def send_page(**_):
+        requested.append(len(requested) + 1)
+        number = requested[-1]
+        if ending == "rate_limit" and number > 1:
+            events["response"](response(429))
+            return
+        rows = []
+        if number <= pages or ending == "repeat":
+            offset = (min(number, pages) - 1) * 6
+            rows = [{"cmtid": offset + n + 1, "comment": "contoh" if n % 2 else "",
+                     "rating_star": n % 5 + 1} for n in range(6)]
+        events["response"](response(payload={"data": {"ratings": rows}}))
+
+    button.count.return_value = 0 if ending == "missing_control" else 1
+    if ending == "browser_closed":
+        button.count.side_effect = sync_api.Error("fixture closed browser")
+    button.is_enabled.side_effect = lambda: ending != "disabled" or len(requested) < pages
     button.click.side_effect = send_page
-    rows = shopee.run_shopee_scraping_playwright(1, 2, 500, 0, False, False, "",
-                                               lambda *_: None, threading.Event())
-    assert [row["review_id"] for row in rows] == list(range(1, 501))
-    assert page_number == 84
+    section.scroll_into_view_if_needed.side_effect = send_page
+    if ending == "cancel":
+        page.wait_for_timeout.side_effect = lambda delay: cancel.set() if delay == 500 else None
+    result = shopee.run_shopee_scrape("https://shopee.co.id/product/1/2", max_reviews=0,
+                                    star_filter=5, with_comment_only=True, with_media_only=True,
+                                    use_browser=True, cancel=cancel)
+    complete = ending in {"disabled", "empty"}
+    expected_count = 1230 if complete else 6
+    assert result["all_reviews"] is True
+    assert result["complete"] is complete
+    assert result["total_reviews"] == expected_count
+    data = json.loads(Path(result["path_json"]).read_text(encoding="utf-8"))
+    assert len(list(csv.DictReader(Path(result["path_csv"]).read_text(encoding="utf-8-sig").splitlines()))) == expected_count
+    assert [row["review_id"] for row in data] == list(range(1, expected_count + 1))
+    assert any(not row["ulasan"] and row["rating_bintang"] != 5 for row in data)
+    assert bool(result["stop_reason"]) is not complete
+    if not complete:
+        assert "Hasil parsial" in result["message"]
+        assert len(requested) <= 2
+    else:
+        assert len(requested) == pages + (ending == "empty")
+
+
+@pytest.mark.parametrize("ending", ["empty", "repeat", "rate_limit"])
+def test_all_api_reviews_deduplicate_and_preserve_partial_exports(tmp_path, monkeypatch, ending):
+    from pathlib import Path
+    import json
+    from urllib.parse import parse_qs, urlsplit
+
+    first = [{"cmtid": n, "rating_star": 4, "comment": ""} for n in range(1, 4)]
+    replies = [Mock(status_code=200, json=Mock(return_value={"data": {"ratings": first}}))]
+    if ending == "empty":
+        replies += [
+            Mock(status_code=200, json=Mock(return_value={"data": {"ratings": [
+                {"cmtid": n, "rating_star": 4, "comment": ""} for n in range(3, 6)
+            ]}})),
+            Mock(status_code=200, json=Mock(return_value={"data": {"ratings": []}})),
+        ]
+    elif ending == "repeat":
+        replies.append(Mock(status_code=200, json=Mock(return_value={"data": {"ratings": first}})))
+    else:
+        replies.append(Mock(status_code=429))
+    session = Mock()
+    session.get.side_effect = replies
+    monkeypatch.setattr(shopee.requests, "Session", lambda: session)
+    monkeypatch.setattr(shopee, "OUTPUTS", tmp_path)
+    monkeypatch.setattr(shopee, "prepare_dirs", lambda: None)
+    cancel = Mock(spec=threading.Event)
+    cancel.is_set.return_value = False
+    cancel.wait.return_value = False
+    result = shopee.run_shopee_scrape("https://shopee.co.id/product/1/2", max_reviews=0,
+                                    with_comment_only=True, with_media_only=True, cancel=cancel)
+    assert result["complete"] is (ending == "empty")
+    rows = json.loads(Path(result["path_json"]).read_text(encoding="utf-8"))
+    assert [row["review_id"] for row in rows] == list(range(1, 6 if ending == "empty" else 4))
+    for call in session.get.call_args_list:
+        query = parse_qs(urlsplit(call.args[0]).query)
+        assert query["limit"] == ["50"] and query["filter"] == ["0"] and query["type"] == ["0"]
+    assert session.get.call_count == len(replies)
+
+
+def test_standalone_cli_all_mode_keeps_rating_only_rows_and_ends_on_empty_page(monkeypatch):
+    from scripts.shopee_scraper import ShopeeReviewScraper
+
+    session = Mock()
+    session.get.side_effect = [
+        Mock(status_code=200, json=Mock(return_value={"data": {"ratings": [
+            {"cmtid": 1, "comment": "", "rating_star": 2},
+            {"cmtid": 2, "comment": "contoh", "rating_star": 5},
+        ]}})),
+        Mock(status_code=200, json=Mock(return_value={"data": {"ratings": []}})),
+    ]
+    monkeypatch.setattr(shopee.requests, "Session", lambda: session)
+    rows = ShopeeReviewScraper().scrape(1, 2, max_reviews=0, star_filter=5,
+                                       with_media_only=True, with_comment_only=True, delay_per_page=0)
+    assert [row["review_id"] for row in rows] == [1, 2]
+    assert session.get.call_count == 2
 
 
 def test_cookie_install_failure_stops_before_navigation(browser):
@@ -225,7 +426,8 @@ def test_empty_results_and_service_failures_do_not_switch_method_or_create_outpu
 
 
 @pytest.mark.parametrize("id_field", ["cmmtid", "cmtid"])
-def test_real_browser_scrolls_to_distant_reviews_and_waits_for_next_page(monkeypatch, id_field):
+@pytest.mark.parametrize("all_mode", [False, True])
+def test_real_browser_scrolls_to_distant_reviews_and_waits_for_next_page(monkeypatch, id_field, all_mode):
     from removebg.infrastructure.browser_capture import find_chrome
 
     executable = find_chrome()
@@ -276,7 +478,8 @@ def test_real_browser_scrolls_to_distant_reviews_and_waits_for_next_page(monkeyp
 
     monkeypatch.setattr(sync_api.BrowserType, "launch", local_launch)
     monkeypatch.setattr(sync_api.Browser, "new_context", local_context)
-    reviews = scrape()
+    reviews = shopee.run_shopee_scraping_playwright(1, 2, None if all_mode else 2, 0, False, False, "",
+                                                  lambda *_: None, threading.Event())
     assert [item["review_id"] for item in reviews] == [1, 2]
     assert all(item["respon_penjual"] == "terima kasih" for item in reviews)
     assert len(pages_requested) == 2

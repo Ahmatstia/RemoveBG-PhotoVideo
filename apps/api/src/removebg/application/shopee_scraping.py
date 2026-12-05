@@ -2,7 +2,6 @@ import csv
 import json
 import re
 import threading
-import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -11,12 +10,16 @@ from urllib.parse import urlsplit
 import requests
 
 from removebg.application.service import safe_name
-from removebg.config import OUTPUTS, prepare_dirs
+from removebg.config import OUTPUTS, SHOPEE_PAGE_DELAY_SECONDS, prepare_dirs
 from removebg.domain import Cancelled, spreadsheet_row
 from removebg.infrastructure.shopee_url import parse_shopee_url
 from removebg.infrastructure.shopee_review import normalize_shopee_rating
 
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
+
+
+def review_progress(count, target):
+    return min(0.95, 0.3 + count / target * 0.65) if target else 0.3
 
 
 def read_ratings_response(status, response):
@@ -48,13 +51,14 @@ def read_ratings_response(status, response):
 def run_shopee_scraping_api(
     shop_id: int,
     item_id: int,
-    max_reviews: int,
+    max_reviews: int | None,
     star_filter: int,
     with_media_only: bool,
     with_comment_only: bool,
     cookies: str,
     progress,
     cancel: threading.Event,
+    *, review_sink=None,
 ):
     filter_type = 0
     if with_media_only:
@@ -84,15 +88,16 @@ def run_shopee_scraping_api(
         if csrf_match:
             headers["x-csrftoken"] = csrf_match.group(1)
 
-    all_reviews = []
+    all_reviews = review_sink if review_sink is not None else []
+    received_ids = set()
     offset = 0
     limit = 50
 
-    while len(all_reviews) < max_reviews:
+    while max_reviews is None or len(all_reviews) < max_reviews:
         if cancel.is_set():
             raise Cancelled("Proses dibatalkan.")
 
-        current_limit = min(limit, max_reviews - len(all_reviews))
+        current_limit = limit if max_reviews is None else min(limit, max_reviews - len(all_reviews))
         api_url = (
             f"https://shopee.co.id/api/v2/item/get_ratings?"
             f"itemid={item_id}&shopid={shop_id}"
@@ -101,8 +106,8 @@ def run_shopee_scraping_api(
         )
 
         progress(
-            min(0.9, len(all_reviews) / max_reviews) if max_reviews else 0.1,
-            f"Mengambil ulasan Shopee ({len(all_reviews)}/{max_reviews})…",
+            review_progress(len(all_reviews), max_reviews),
+            f"Mengambil ulasan Shopee ({len(all_reviews)}/{max_reviews or 'semua yang tersedia'})…",
         )
 
         try:
@@ -114,7 +119,14 @@ def run_shopee_scraping_api(
         if not ratings:
             break
 
+        previous_ids = len(received_ids)
         for r in ratings:
+            review_id = r.get("cmmtid")
+            if not isinstance(review_id, (int, str)) or not review_id:
+                raise ValueError("Respons ulasan tidak memiliki cmtid/cmmtid yang valid.")
+            if str(review_id) in received_ids:
+                continue
+            received_ids.add(str(review_id))
             variant = ""
             product_items = r.get("product_items") or []
             if product_items and isinstance(product_items, list):
@@ -161,11 +173,17 @@ def run_shopee_scraping_api(
                 continue
             all_reviews.append(review_item)
 
-            if len(all_reviews) >= max_reviews:
+            if max_reviews is not None and len(all_reviews) >= max_reviews:
                 break
 
+        if len(received_ids) == previous_ids:
+            raise ValueError("Shopee mengembalikan halaman ulasan yang sama. Penelusuran terhenti sebelum akhir dapat dipastikan.")
         offset += len(ratings)
-        time.sleep(0.4)
+        if max_reviews is None or len(all_reviews) < max_reviews:
+            progress(review_progress(len(all_reviews), max_reviews),
+                     f"Jeda {SHOPEE_PAGE_DELAY_SECONDS} detik sebelum permintaan ulasan berikutnya…")
+            if cancel.wait(SHOPEE_PAGE_DELAY_SECONDS):
+                raise Cancelled("Proses dibatalkan.")
 
     return all_reviews
 
@@ -173,13 +191,14 @@ def run_shopee_scraping_api(
 def run_shopee_scraping_playwright(
     shop_id: int,
     item_id: int,
-    max_reviews: int,
+    max_reviews: int | None,
     star_filter: int,
     with_media_only: bool,
     with_comment_only: bool,
     cookies: str,
     progress,
     cancel: threading.Event,
+    *, review_sink=None,
 ):
     try:
         from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout, sync_playwright
@@ -189,7 +208,7 @@ def run_shopee_scraping_playwright(
     canonical_url = f"https://shopee.co.id/product/{shop_id}/{item_id}"
 
     progress(0.05, "Membuka browser Playwright terisolasi…")
-    collected_reviews = []
+    collected_reviews = review_sink if review_sink is not None else []
     seen_ids = set()
 
     with sync_playwright() as p:
@@ -300,14 +319,17 @@ def run_shopee_scraping_playwright(
                         "like_count": r.get("like_count", 0),
                     })
                     added += 1
+                    if max_reviews is not None and len(collected_reviews) >= max_reviews:
+                        break
             return added
 
         ratings_responses = 0
         response_error = None
         page_has_new_reviews = False
+        last_page_rows = 0
 
         def handle_response(response):
-            nonlocal ratings_responses, response_error, page_has_new_reviews
+            nonlocal ratings_responses, response_error, page_has_new_reviews, last_page_rows
             parsed = urlsplit(response.url)
             if parsed.hostname not in {"shopee.co.id", "www.shopee.co.id"} or "get_ratings" not in parsed.path:
                 return
@@ -315,10 +337,11 @@ def run_shopee_scraping_playwright(
             try:
                 previous_ids = len(received_ids)
                 ratings = read_ratings_response(response.status, response)
+                last_page_rows = len(ratings)
                 parse_ratings_list(ratings)
                 page_has_new_reviews = len(received_ids) > previous_ids
                 progress(
-                    min(0.95, 0.3 + len(collected_reviews) / max_reviews * 0.65),
+                    review_progress(len(collected_reviews), max_reviews),
                     f"Respons ulasan {ratings_responses} diterima. Halaman ini {len(ratings)} baris, total mentah {received_rows}, tersimpan {len(collected_reviews)}, tersaring {filtered_rows}, ID hilang {missing_ids}.",
                 )
                 if missing_ids:
@@ -379,22 +402,44 @@ def run_shopee_scraping_playwright(
             wait_for_ratings(0, interactive=True)
 
             page_i = 1
-            max_pages = max_reviews
-            while len(collected_reviews) < max_reviews and page_i <= max_pages:
+            while max_reviews is None or len(collected_reviews) < max_reviews:
                 if cancel.is_set():
                     raise Cancelled("Proses dibatalkan.")
                 if response_error:
                     raise ValueError(response_error)
                 progress(
-                    min(0.95, 0.3 + (len(collected_reviews) / max_reviews) * 0.65),
-                    f"Mengambil ulasan Shopee ({len(collected_reviews)}/{max_reviews})…",
+                    review_progress(len(collected_reviews), max_reviews),
+                    f"Mengambil ulasan Shopee ({len(collected_reviews)}/{max_reviews or 'semua yang tersedia'})…",
                 )
                 if not page_has_new_reviews:
+                    if max_reviews is None and last_page_rows:
+                        raise ValueError("Shopee mengembalikan halaman ulasan berulang. Penelusuran terhenti sebelum akhir dapat dipastikan.")
                     break
                 next_button = page.locator(".shopee-page-controller button.shopee-icon-button--right").first
                 if not next_button.count():
                     next_button = page.locator(".shopee-page-controller").get_by_role("button", name=str(page_i + 1), exact=True).first
-                if not next_button.count() or not next_button.is_enabled():
+                if not next_button.count():
+                    if max_reviews is None:
+                        raise ValueError("Kontrol halaman ulasan tidak ditemukan. Akhir penelusuran belum dapat dipastikan.")
+                    break
+                if not next_button.is_enabled():
+                    break
+                progress(review_progress(len(collected_reviews), max_reviews),
+                         f"Jeda {SHOPEE_PAGE_DELAY_SECONDS} detik sebelum halaman ulasan berikutnya…")
+                for _ in range(SHOPEE_PAGE_DELAY_SECONDS * 2):
+                    if cancel.is_set():
+                        raise Cancelled("Proses dibatalkan.")
+                    if response_error:
+                        raise ValueError(response_error)
+                    try:
+                        page.wait_for_timeout(500)
+                    except PlaywrightError as error:
+                        raise ValueError("Jendela browser Shopee ditutup saat jeda antarhalaman.") from error
+                if cancel.is_set():
+                    raise Cancelled("Proses dibatalkan.")
+                if response_error:
+                    raise ValueError(response_error)
+                if max_reviews is not None and len(collected_reviews) >= max_reviews:
                     break
                 previous = ratings_responses
                 try:
@@ -406,7 +451,7 @@ def run_shopee_scraping_playwright(
 
             if response_error:
                 raise ValueError(response_error)
-            if not collected_reviews:
+            if not collected_reviews and max_reviews is not None:
                 if received_rows == 0:
                     raise ValueError(f"Shopee mengirim daftar ratings kosong dalam {ratings_responses} respons. Tidak ada baris ulasan yang tersedia untuk diproses. Periksa apakah ulasan terlihat pada jendela Chrome MyTools.")
                 raise ValueError(f"Shopee mengirim {received_rows} baris ulasan, tetapi {filtered_rows} baris tersaring oleh pilihan rating, teks, atau media.")
@@ -419,7 +464,7 @@ def run_shopee_scraping_playwright(
 
 def run_shopee_scrape(
     url: str,
-    max_reviews: int = 50,
+    max_reviews: int | None = 50,
     star_filter: int = 0,
     with_media_only: bool = False,
     with_comment_only: bool = False,
@@ -438,22 +483,39 @@ def run_shopee_scrape(
     if not shop_id or not item_id:
         raise ValueError("URL Shopee tidak valid. Pastikan link produk memuat Shop ID dan Item ID.")
 
+    if isinstance(max_reviews, bool):
+        raise ValueError("Target ulasan harus bilangan positif atau 0 untuk semua ulasan.")
+    if max_reviews == 0:
+        max_reviews = None
+    if max_reviews is not None and (not isinstance(max_reviews, int) or max_reviews < 1):
+        raise ValueError("Target ulasan harus bilangan positif atau 0 untuk semua ulasan.")
+    if max_reviews is None:
+        star_filter, with_media_only, with_comment_only = 0, False, False
     effective_cookie = (cookies or "").strip()
     prepare_dirs()
     progress(0.02, "Memeriksa tautan produk Shopee…")
     scraper = run_shopee_scraping_playwright if use_browser else run_shopee_scraping_api
-    reviews = scraper(
-        shop_id=shop_id,
-        item_id=item_id,
-        max_reviews=max_reviews,
-        star_filter=star_filter,
-        with_media_only=with_media_only,
-        with_comment_only=with_comment_only,
-        cookies=effective_cookie,
-        progress=progress,
-        cancel=cancel,
-    )
-    if not reviews:
+    reviews = []
+    complete, stop_reason = True, ""
+    try:
+        reviews = scraper(
+            shop_id=shop_id,
+            item_id=item_id,
+            max_reviews=max_reviews,
+            star_filter=star_filter,
+            with_media_only=with_media_only,
+            with_comment_only=with_comment_only,
+            cookies=effective_cookie,
+            progress=progress,
+            cancel=cancel,
+            review_sink=reviews,
+        )
+    except Exception as error:
+        if not reviews:
+            raise
+        # Preserve received reviews when a later page fails.
+        complete, stop_reason = False, str(error)
+    if not reviews and max_reviews is not None:
         raise ValueError("Tidak ada ulasan yang dikembalikan atau memenuhi filter pilihan. Periksa jumlah ulasan produk dan filter rating, teks, serta media.")
 
     job_dir = OUTPUTS / uuid.uuid4().hex[:12]
@@ -478,11 +540,19 @@ def run_shopee_scrape(
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(reviews, f, ensure_ascii=False, indent=2)
 
-    progress(1.0, f"Selesai. Berhasil mengekstrak {len(reviews)} ulasan.")
+    if complete:
+        message = f"Penelusuran halaman yang tersedia selesai. {len(reviews)} ulasan diekspor." if max_reviews is None else f"Selesai. Berhasil mengekstrak {len(reviews)} ulasan."
+    else:
+        message = f"Hasil parsial. {len(reviews)} ulasan berhasil disimpan. {stop_reason}"
+    progress(1.0 if complete else review_progress(len(reviews), max_reviews), message)
 
     return {
         "title": title,
         "total_reviews": len(reviews),
+        "complete": complete,
+        "all_reviews": max_reviews is None,
+        "message": message,
+        "stop_reason": stop_reason,
         "path_csv": str(csv_path),
         "path_json": str(json_path),
         "preview_rows": reviews[:10],

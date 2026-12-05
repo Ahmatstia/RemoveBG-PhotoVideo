@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
 PORT = int(os.environ.get("MYTOOLS_PORT", "7860"))
+SHOPEE_PAGE_DELAY_SECONDS = 3
 CACHE_NAME = "RemoveBG-Local" if PORT == 7860 else f"RemoveBG-Local-{PORT}"
 OUTPUTS = Path(tempfile.gettempdir()) / CACHE_NAME / "outputs"
 MODELS = ROOT / "models"

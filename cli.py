@@ -87,31 +87,34 @@ def menu_shopee():
 
     use_saved = input("Gunakan sesi Shopee tersimpan? [y/N]: ").strip().lower() in {"y", "ya"}
     # Target ulasan
-    lim_str = input(f"Target jumlah ulasan [50]: ").strip()
-    limit = int(lim_str) if lim_str.isdigit() and int(lim_str) > 0 else 50
+    lim_str = input(f"Target jumlah ulasan [50, 0 = semua]: ").strip()
+    limit = int(lim_str) if lim_str.isdigit() and int(lim_str) >= 0 else 50
 
-    # Filter rating bintang
-    print("\nFilter Rating Bintang:")
-    print(" [0] Semua Rating (Bintang 1 - 5)")
-    print(" [5] ⭐⭐⭐⭐⭐ Hanya Bintang 5")
-    print(" [4] ⭐⭐⭐⭐ Hanya Bintang 4")
-    print(" [3] ⭐⭐⭐ Hanya Bintang 3")
-    print(" [2] ⭐⭐ Hanya Bintang 2")
-    print(" [1] ⭐ Hanya Bintang 1 (Ulasan Negatif)")
-    star_str = input("Pilih filter [0]: ").strip()
-    star = int(star_str) if star_str.isdigit() and 0 <= int(star_str) <= 5 else 0
+    if limit == 0:
+        star, with_comment, with_media = 0, False, False
+    else:
+        # Filter rating bintang
+        print("\nFilter Rating Bintang:")
+        print(" [0] Semua Rating (Bintang 1 - 5)")
+        print(" [5] ⭐⭐⭐⭐⭐ Hanya Bintang 5")
+        print(" [4] ⭐⭐⭐⭐ Hanya Bintang 4")
+        print(" [3] ⭐⭐⭐ Hanya Bintang 3")
+        print(" [2] ⭐⭐ Hanya Bintang 2")
+        print(" [1] ⭐ Hanya Bintang 1 (Ulasan Negatif)")
+        star_str = input("Pilih filter [0]: ").strip()
+        star = int(star_str) if star_str.isdigit() and 0 <= int(star_str) <= 5 else 0
 
-    # Filter teks / media
-    print("\nFilter Tambahan:")
-    print(" [0] Semua ulasan (tanpa filter)")
-    print(" [1] Hanya ulasan yang ada teks komentar")
-    print(" [2] Hanya ulasan yang ada foto / video")
-    filt_str = input("Pilih [0]: ").strip()
-    with_comment = filt_str == "1"
-    with_media = filt_str == "2"
+        # Filter teks / media
+        print("\nFilter Tambahan:")
+        print(" [0] Semua ulasan (tanpa filter)")
+        print(" [1] Hanya ulasan yang ada teks komentar")
+        print(" [2] Hanya ulasan yang ada foto / video")
+        filt_str = input("Pilih [0]: ").strip()
+        with_comment = filt_str == "1"
+        with_media = filt_str == "2"
 
     print(f"\n{Color.CYAN}[*] Menjalankan Playwright Scraper untuk: {url}{Color.RESET}")
-    print(f"[*] Target: {limit} ulasan | Bintang: {star or 'Semua'} | Headless: True")
+    print(f"[*] Target: {limit or 'semua'} ulasan | Bintang: {star or 'Semua'} | Headless: True")
 
     try:
         reviews = scrape_with_playwright(
@@ -461,7 +464,7 @@ def main():
     parser.add_argument("--url", type=str, help="URL target")
     parser.add_argument("--batch", type=str, help="File teks berisi daftar link (untuk video)")
     parser.add_argument("--use-saved-cookie", action="store_true", help="Gunakan sesi Shopee tersimpan")
-    parser.add_argument("--limit", type=int, default=50, help="Jumlah limit")
+    parser.add_argument("--limit", type=int, default=50, help="Jumlah limit, 0 untuk semua ulasan Shopee")
     parser.add_argument("--quality", type=str, default="Terbaik", help="Kualitas video (Terbaik, Audio, 1080p, 720p)")
 
     args = parser.parse_args()

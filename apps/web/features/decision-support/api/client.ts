@@ -37,7 +37,7 @@ export async function loadShopeeCsv(jobId: string, signal: AbortSignal) {
   const response = await apiFetch(API + path, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Hasil Shopee sudah tidak tersedia. Pilih CSV yang pernah diunduh.");
   const job = await response.json();
-  if (job.kind !== "scraping" || job.state !== "completed" || !job.result?.files?.csv) {
+  if (job.kind !== "scraping" || !["completed", "partial"].includes(job.state) || !job.result?.files?.csv) {
     throw new Error("Pekerjaan ini belum memiliki hasil CSV Shopee yang selesai.");
   }
   const csv = await apiFetch(API + path + "/files/csv", { cache: "no-store", signal });

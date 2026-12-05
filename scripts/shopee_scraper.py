@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 import requests
 
 from removebg.domain import spreadsheet_row
+from removebg.config import SHOPEE_PAGE_DELAY_SECONDS
 from removebg.infrastructure.shopee_session import get_saved_cookie_string
 from removebg.infrastructure.shopee_url import parse_shopee_url
 from removebg.infrastructure.shopee_review import normalize_shopee_rating
@@ -58,11 +59,17 @@ class ShopeeReviewScraper:
         star_filter: int = 0,     # 0: Semua, 1-5: Bintang 1-5
         with_media_only: bool = False,
         with_comment_only: bool = False,
-        delay_per_page: float = 1.0,
+        delay_per_page: float = SHOPEE_PAGE_DELAY_SECONDS,
     ):
         """
         Scrape ulasan produk Shopee melalui API endpoint get_ratings.
         """
+        if max_reviews == 0:
+            max_reviews = None
+        if max_reviews is None:
+            star_filter, with_media_only, with_comment_only = 0, False, False
+        interrupted = False
+        received_ids = set()
         # Tentukan filter: 0 = Semua, 1 = Ada Komentar, 2 = Ada Media/Foto
         filter_type = 0
         if with_media_only:
@@ -75,10 +82,10 @@ class ShopeeReviewScraper:
         limit = 50  # Shopee mengizinkan hingga ~50 ulasan per batch request
         
         print(f"\n[*] Memulai scraping ulasan untuk ShopID: {shop_id}, ItemID: {item_id}")
-        print(f"[*] Target ulasan: {max_reviews} | Filter Bintang: {star_filter or 'Semua'}")
+        print(f"[*] Target ulasan: {max_reviews or 'semua yang tersedia'} | Filter Bintang: {star_filter or 'Semua'}")
 
-        while len(all_reviews) < max_reviews:
-            current_limit = min(limit, max_reviews - len(all_reviews))
+        while max_reviews is None or len(all_reviews) < max_reviews:
+            current_limit = limit if max_reviews is None else min(limit, max_reviews - len(all_reviews))
             
             # Endpoint v2 Shopee Ratings
             api_url = (
@@ -92,6 +99,7 @@ class ShopeeReviewScraper:
                 response = self.session.get(api_url, headers=self.headers, timeout=15, allow_redirects=False)
                 
                 if response.status_code == 403:
+                    interrupted = True
                     print("\n[!] Error 403 Forbidden: Shopee memblokir request.")
                     print("[!] Shopee memerlukan Cookie aktif dari browser.")
                     print("[!] Solusi: Buka shopee.co.id di browser, salin Cookie dari Inspect Element (Network tab),")
@@ -99,12 +107,14 @@ class ShopeeReviewScraper:
                     break
                 
                 if response.status_code != 200:
+                    interrupted = True
                     print(f"[!] Request gagal dengan HTTP status {response.status_code}: {response.text[:150]}")
                     break
 
                 res_json = response.json()
                 data = res_json.get("data")
                 if not data:
+                    interrupted = True
                     print(f"[!] Respon API tidak memiliki atribut data: {res_json}")
                     break
 
@@ -113,8 +123,15 @@ class ShopeeReviewScraper:
                     print("[*] Tidak ada lagi ulasan tambahan yang ditemukan.")
                     break
 
+                previous_ids = len(received_ids)
                 for r in ratings:
                     r = normalize_shopee_rating(r)
+                    review_id = str(r.get("cmmtid") or "")
+                    if not review_id:
+                        raise ValueError("Ulasan tidak memiliki ID yang valid.")
+                    if review_id in received_ids:
+                        continue
+                    received_ids.add(review_id)
                     # Ambil varian produk jika ada
                     variant = ""
                     product_items = r.get("product_items") or []
@@ -167,19 +184,25 @@ class ShopeeReviewScraper:
                         continue
                     all_reviews.append(review_item)
 
-                    if len(all_reviews) >= max_reviews:
+                    if max_reviews is not None and len(all_reviews) >= max_reviews:
                         break
 
-                print(f"[*] Berhasil mengambil {len(all_reviews)}/{max_reviews} ulasan...")
+                print(f"[*] Berhasil mengambil {len(all_reviews)}/{max_reviews or 'semua yang tersedia'} ulasan...")
+                if len(received_ids) == previous_ids:
+                    raise ValueError("Halaman ulasan berulang. Akhir penelusuran belum dapat dipastikan.")
                 offset += len(ratings)
 
-                # Delay sopan agar tidak dianggap spam/DDoS
-                time.sleep(delay_per_page)
+                if max_reviews is None or len(all_reviews) < max_reviews:
+                    print(f"[*] Jeda {delay_per_page:g} detik sebelum halaman berikutnya…")
+                    time.sleep(delay_per_page)
 
             except Exception as exc:
+                interrupted = True
                 print(f"[!] Terjadi kesalahan saat request: {exc}")
                 break
 
+        if interrupted:
+            print("[!] Hasil parsial. Penelusuran seluruh halaman belum selesai.")
         print(f"\n[+] Total ulasan yang berhasil diekstrak: {len(all_reviews)}")
         return all_reviews
 
@@ -285,7 +308,7 @@ def main():
     parser.add_argument("--url", type=str, help="URL produk Shopee")
     parser.add_argument("--shopid", type=int, help="Shop ID Shopee (jika tanpa --url)")
     parser.add_argument("--itemid", type=int, help="Item ID Shopee (jika tanpa --url)")
-    parser.add_argument("--limit", type=int, default=50, help="Jumlah maksimal ulasan yang diambil (default: 50)")
+    parser.add_argument("--limit", type=int, default=50, help="Jumlah maksimal ulasan, 0 untuk semua (default: 50)")
     parser.add_argument("--star", type=int, default=0, choices=[0, 1, 2, 3, 4, 5], help="Filter rating bintang (0 = semua, 1-5 = bintang)")
     parser.add_argument("--media", action="store_true", help="Hanya ulasan yang memiliki foto/video")
     parser.add_argument("--comment", action="store_true", help="Hanya ulasan yang memiliki teks komentar")
