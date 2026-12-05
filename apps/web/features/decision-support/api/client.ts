@@ -1,4 +1,4 @@
-import type { Category, ImportPreview, ModelStatus, Product, ProductDetail } from "../types";
+import type { Annotation, AnnotationQueue, Category, ImportPreview, ModelStatus, Product, ProductDetail } from "../types";
 
 import { API, apiFetch } from "@/local-api";
 const ROOT = "/api/v1/decision-support";
@@ -24,7 +24,7 @@ export const listProducts = (category: string, search: string, offset: number) =
   request<{ products: Product[]; total: number; has_more: boolean }>(`/products?${new URLSearchParams({ category, search, offset: String(offset) })}`, { cache: "no-store" });
 
 export const getProduct = (id: number) => request<ProductDetail>(`/products/${id}`, { cache: "no-store" });
-export const getModelStatus = () => request<ModelStatus>("/model");
+export const getModelStatus = (category?: string) => request<ModelStatus>("/model" + (category ? "?" + new URLSearchParams({ category }) : ""));
 
 export const previewImport = (file: File, identity: ProductIdentity) =>
   request<ImportPreview>("/imports/preview", { method: "POST", body: upload(file, identity) });
@@ -47,5 +47,23 @@ export async function loadShopeeCsv(jobId: string, signal: AbortSignal) {
   return new File([blob], job.result.files.csv.filename, { type: "text/csv" });
 }
 
-export const analyzeReviews = () =>
-  request<{ reviews_analyzed: number; aspect_predictions: number }>("/analyze", { method: "POST" });
+export const analyzeReviews = (category: string) =>
+  request<{ reviews_analyzed: number; aspect_predictions: number }>("/analyze?" + new URLSearchParams({ category }), { method: "POST" });
+
+export const getAnnotationQueue = (category: string, offset: number, includeReviewed: boolean) =>
+  request<AnnotationQueue>("/annotations?" + new URLSearchParams({
+    category, offset: String(offset), include_reviewed: String(includeReviewed),
+  }), { cache: "no-store" });
+
+export const saveAnnotation = (id: number, annotations: Annotation[]) =>
+  request("/reviews/" + id + "/annotations", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmed: true, annotations }),
+  });
+
+export const saveCategoryAspects = (category: string, aspects: Record<string, string>) =>
+  request("/categories/" + encodeURIComponent(category) + "/aspects", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aspects }),
+  });
+
+export const annotationExportUrl = API + ROOT + "/annotations/export";

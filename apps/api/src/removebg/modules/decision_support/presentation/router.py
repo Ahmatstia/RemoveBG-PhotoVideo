@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+from removebg.modules.decision_support.application.annotations import annotation_queue, confirm_annotation, export_annotations, update_aspects
 from removebg.modules.decision_support.application.csv_import import MAX_CSV_BYTES, parse_csv
 from removebg.modules.decision_support.application.review_analysis import analyze_reviews
 from removebg.modules.decision_support.infrastructure.repository import (
@@ -35,6 +37,44 @@ def product(product_id: int):
     if result is None:
         raise HTTPException(404, "Data pembanding tidak ditemukan.")
     return result
+
+
+@router.get("/annotations")
+def annotations(category: str = Query(min_length=1, max_length=50),
+                limit: int = Query(default=10, ge=1, le=30), offset: int = Query(default=0, ge=0),
+                include_reviewed: bool = False):
+    try:
+        return annotation_queue(category, limit, offset, include_reviewed)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.put("/categories/{category}/aspects")
+def save_aspects(category: str, payload: dict):
+    try:
+        return {"aspects": update_aspects(category, payload.get("aspects"))}
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@router.put("/reviews/{review_id}/annotations")
+def save_annotation(review_id: int, payload: dict):
+    if payload.get("confirmed") is not True:
+        raise HTTPException(400, "Konfirmasikan bahwa seluruh aspek sudah diperiksa.")
+    try:
+        return confirm_annotation(review_id, payload.get("annotations"))
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@router.get("/annotations/export")
+def annotation_export():
+    return Response("\ufeff" + export_annotations(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="ulasan-berlabel.csv"'})
 
 
 async def read_csv_upload(file, identity):
@@ -75,17 +115,18 @@ async def commit_import(file: UploadFile = File(...), category: str = Form(""),
 
 
 @router.get("/model")
-def model_status():
-    result = predictor.health()
+def model_status(category: str | None = Query(default=None, min_length=1, max_length=50)):
+    result = predictor.health(category)
     if not result["ready"]:
         result["message"] = "Model ABSA belum dilatih. Siapkan data anotasi dan jalankan ml/src/decision_support_ml/training/train_absa.py."
     return result
 
 
 @router.post("/analyze")
-def analyze(limit: int = Query(default=100, ge=1, le=500)):
+def analyze(limit: int = Query(default=100, ge=1, le=500),
+            category: str = Query(default="tws", min_length=1, max_length=50)):
     try:
-        return analyze_reviews(limit)
+        return analyze_reviews(limit, category)
     except RuntimeError as error:
         raise HTTPException(409, str(error)) from error
     except Exception as error:

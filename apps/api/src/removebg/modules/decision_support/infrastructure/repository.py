@@ -1,15 +1,20 @@
 import json
-from removebg.modules.decision_support.domain.taxonomy import ASPECTS
+from removebg.modules.decision_support.domain.taxonomy import default_aspects
 from removebg.modules.decision_support.domain.text import normalize_text
 from removebg.modules.decision_support.infrastructure.database import database
 
 
 def list_categories():
     with database() as db:
-        rows = db.execute("""SELECT c.key, c.name, COUNT(p.id) product_count
+        rows = db.execute("""SELECT c.key, c.name, c.aspects_json, COUNT(p.id) product_count
             FROM categories c LEFT JOIN products p ON p.category_key=c.key
             GROUP BY c.key ORDER BY c.name""").fetchall()
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["aspects"] = json.loads(item.pop("aspects_json")) or default_aspects(item["key"])
+        result.append(item)
+    return result
 
 
 def list_products(category, search, limit=50, offset=0):
@@ -96,7 +101,7 @@ def process_import(rows, source_name, batch_id, imported_at, *, preview):
                 product_key = (row["category"], row["brand"], row["model"], row["variant"])
                 db.execute("INSERT OR IGNORE INTO categories(key,name,aspects_json) VALUES (?,?,?)",
                            (row["category"], row["category"].replace("_", " ").title(),
-                            json.dumps(ASPECTS if row["category"] == "tws" else {})))
+                            json.dumps(default_aspects(row["category"]))))
                 new_product = db.execute("""INSERT OR IGNORE INTO products
                     (category_key,brand,model,variant,specs_json,created_at) VALUES (?,?,?,?,?,?)""",
                     (*product_key, "{}", imported_at)).rowcount
@@ -158,12 +163,12 @@ def process_import(rows, source_name, batch_id, imported_at, *, preview):
             "rows": details, "category_keys": sorted(categories_seen)}
 
 
-def pending_reviews(model_version, limit):
+def pending_reviews(model_version, limit, category="tws"):
     with database() as db:
         return [dict(row) for row in db.execute("""SELECT r.id, r.text FROM reviews r JOIN products p ON p.id=r.product_id
-            WHERE p.category_key='tws' AND r.text<>'' AND NOT EXISTS (
+            WHERE p.category_key=? AND trim(r.text)<>'' AND NOT EXISTS (
             SELECT 1 FROM review_analysis_runs run WHERE run.review_id=r.id AND run.model_version=?)
-            ORDER BY r.id LIMIT ?""", (model_version, limit))]
+            ORDER BY r.id LIMIT ?""", (category, model_version, limit))]
 
 
 def save_analysis(reviews, predictions, model_version, analyzed_at):

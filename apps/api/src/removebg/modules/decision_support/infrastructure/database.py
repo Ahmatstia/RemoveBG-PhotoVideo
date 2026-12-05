@@ -58,6 +58,12 @@ def database():
                 model_version TEXT NOT NULL, analyzed_at TEXT NOT NULL,
                 PRIMARY KEY(review_id, model_version)
             );
+            CREATE TABLE IF NOT EXISTS review_annotations (
+                review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+                aspect_key TEXT NOT NULL, aspect_name TEXT NOT NULL, sentiment TEXT NOT NULL,
+                evidence TEXT NOT NULL DEFAULT '', confirmed_at TEXT NOT NULL,
+                PRIMARY KEY(review_id, aspect_key)
+            );
             CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_key, brand, model);
             CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id, review_date);
             CREATE INDEX IF NOT EXISTS idx_specs_product ON product_spec_observations(product_id, attribute_key, observed_at);

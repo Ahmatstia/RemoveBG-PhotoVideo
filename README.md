@@ -86,7 +86,7 @@ API media tetap berada di backend bersama. Fitur analisis keputusan dipisahkan d
 
 Fitur tersedia melalui menu **Riset & Data → Analisis & perbandingan**, route `/decision-support`, dan API `/api/v1/decision-support`. Fitur mendukung kategori yang ditulis pada kolom wajib `category`, sehingga data TWS, laptop, kamera, dan kategori lain tersimpan dan ditampilkan terpisah. CSV menampung harga, rating, spesifikasi dinamis (`spec_*`), dan ulasan. Impor menampilkan preview serta memvalidasi data sebelum disimpan.
 
-Tahap awal menampilkan ringkasan katalog dan perbandingan data, tanpa preferensi/ranking personal. Analisis aspek AI yang tersedia saat ini khusus TWS dan hanya aktif setelah model dilatih dengan dataset berlabel. Kategori lain memerlukan dataset dan model yang sesuai sebelum analisis AI kategori tersebut dapat digunakan. CSV produk dan hasil ekspor scraper Shopee dapat diimpor di halaman Analisis. Untuk CSV Shopee, lengkapi kategori, merek, dan model produk. Tombol **Lanjut ke Analisis** pada hasil Shopee membuka CSV langsung untuk diperiksa sebelum disimpan. Perbandingan menampilkan hingga tiga produk dengan baris spesifikasi yang selaras, dan tautan sumber dapat dibuka dari detail produk.
+Tahap awal menampilkan ringkasan katalog dan perbandingan data, tanpa preferensi/ranking personal. Aspek analisis dapat disesuaikan untuk setiap kategori. Tersedia profil awal laptop, pakaian, tempat tidur, dan TWS, serta aspek umum untuk kategori lain. Model AI aktif setelah pelatihan dan evaluasi pada kategori yang bersangkutan. CSV produk dan hasil ekspor scraper Shopee dapat diimpor di halaman Analisis. Untuk CSV Shopee, lengkapi kategori, merek, dan model produk. Tombol **Lanjut ke Analisis** pada hasil Shopee membuka CSV langsung untuk diperiksa sebelum disimpan. Perbandingan menampilkan hingga tiga produk dengan baris spesifikasi yang selaras, dan tautan sumber dapat dibuka dari detail produk.
 
 Siapkan CSV train/eval terpisah dengan kolom `review_text,aspect,sentiment`; labelnya `not_mentioned`, `negative`, `neutral`, atau `positive`. Pisahkan produk eval dari train dan pastikan keempat kelas terwakili.
 
@@ -114,3 +114,11 @@ Untuk pemeriksaan GPU nyata, unduh [sampel astronaut scikit-image](https://raw.g
 - [FFmpeg codecs](https://ffmpeg.org/ffmpeg-codecs.html); FFmpeg yang disertakan imageio-ffmpeg memiliki ketentuan lisensi build tersendiri.
 
 Model diunduh sebagai dependensi eksternal, bukan kode buatan proyek ini. Periksa kewajiban lisensinya sebelum mendistribusikan aplikasi. MatAnyone/VideoMaMa tidak dibundel karena batasan penggunaan dan kebutuhan integrasi berbeda.
+
+### Meninjau data untuk AI
+
+Pilih kategori pada halaman Analisis, lalu tekan **Tinjau data untuk AI**. Baca komentar dan periksa sentimen pada setiap aspek. Pilihan **Tidak dibahas** berarti komentar tidak membicarakan aspek tersebut. Pilihan **Campuran positif dan negatif** berlaku jika aspek yang sama dipuji sekaligus dikeluhkan. Kutipan bukti harus sama persis dengan bagian komentar asli. Centang konfirmasi, lalu simpan untuk melanjutkan ke komentar berikutnya.
+
+Menu **Sesuaikan aspek kategori** menerima satu aspek per baris dengan format `kunci|Nama aspek`. Perubahan makna aspek meminta peninjauan ulang label terkait. Data ulasan dan label sebelumnya tetap tersimpan. Hasil analisis AI kategori tersebut perlu dihitung ulang.
+
+Tombol **Unduh label terverifikasi** mengekspor label yang sudah dikonfirmasi. Dataset memuat kategori dan kelompok produk agar varian produk yang sama tetap berada dalam bagian dataset yang sama. Pelatihan memakai data train dan eval dari produk berbeda, dengan komentar duplikat dibersihkan antarbagian. Draf berstatus `reviewed=false` harus ditinjau sebelum dipakai untuk pelatihan. Model dan evaluasi terlatih belum termasuk dalam checkout awal.

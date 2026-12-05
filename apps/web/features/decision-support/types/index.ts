@@ -4,7 +4,7 @@ export type Product = {
   latest_price: number | null; currency: string | null; price_observed_at: string | null;
 };
 
-export type Category = { key: string; name: string; product_count: number };
+export type Category = { key: string; name: string; product_count: number; aspects: Record<string, string> };
 
 export type ImportPreview = {
   source_name: string; rows_seen: number; accepted: number; duplicates: number;
@@ -24,4 +24,15 @@ export type ModelStatus = {
   ready: boolean;
   evaluation: { macro_f1: number } | null;
   message?: string;
+  categories?: string[];
+};
+
+export type Annotation = { aspect_key: string; sentiment: string; evidence: string };
+export type AnnotationReview = {
+  id: number; text: string; brand: string; model: string; variant: string;
+  rating: number | null; source_url: string; annotations: Annotation[];
+};
+export type AnnotationQueue = {
+  category: string; aspects: Record<string, string>; labels: string[];
+  total: number; reviewed: number; reviews: AnnotationReview[];
 };

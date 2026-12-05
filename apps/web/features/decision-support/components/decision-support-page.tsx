@@ -5,14 +5,9 @@ import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { analyzeReviews as requestReviewAnalysis, commitImport, getModelStatus, getProduct, listCategories, listProducts, loadShopeeCsv, previewImport } from "../api/client";
 import type { Category, ImportPreview, Product, ProductDetail } from "../types";
 import { ToolNavigation } from "@/components/tool-navigation";
+import { AnnotationWorkspace } from "./annotation-workspace";
 import "./decision-support.css";
 
-const ASPECTS = [
-  ["sound_quality", "Kualitas suara"], ["battery", "Baterai"], ["comfort", "Kenyamanan"],
-  ["connectivity", "Konektivitas"], ["microphone", "Mikrofon"], ["anc_transparency", "ANC / transparansi"],
-  ["build_quality", "Kualitas material"], ["controls_app", "Kontrol / aplikasi"],
-  ["price_value", "Harga / value"], ["warranty_support", "Garansi / dukungan"],
-] as const;
 const money = (value: number | null, currency = "IDR") => {
   if (value == null) return "Belum ada data harga";
   try { return new Intl.NumberFormat("id-ID", { style: "currency", currency, maximumFractionDigits: 0 }).format(value); }
@@ -30,6 +25,7 @@ function SourceLink({ url, name }: { url: string; name: string }) {
 }
 
 export default function DecisionSupportPage() {
+  const [showAnnotations, setShowAnnotations] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [category, setCategory] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
@@ -85,12 +81,18 @@ export default function DecisionSupportPage() {
 
   useEffect(() => {
     loadCategories().catch((reason) => setError(reason instanceof Error ? reason.message : "Gagal memuat kategori."));
+  }, [loadCategories]);
 
-    getModelStatus().then((result) => {
+  useEffect(() => {
+    let active = true;
+    setModelReady(false);
+    getModelStatus(category || undefined).then((result) => {
+      if (!active) return;
       setModelReady(result.ready);
       setModelMacroF1(result.evaluation?.macro_f1 ?? null);
     }).catch(() => {});
-  }, [loadCategories]);
+    return () => { active = false; };
+  }, [category]);
 
   useEffect(() => {
     loadProducts();
@@ -186,7 +188,7 @@ export default function DecisionSupportPage() {
   async function analyzeReviews() {
     setBusy(true); setBusyMessage("Menyiapkan model dan menganalisis ulasan yang belum diproses…"); setBusyStartedAt(Date.now()); setError(""); setMessage("");
     try {
-      const result = await requestReviewAnalysis();
+      const result = await requestReviewAnalysis(category);
       setMessage(`Analisis selesai: ${result.reviews_analyzed} ulasan, ${result.aspect_predictions} prediksi aspek.`);
       await loadProducts();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Analisis belum tersedia."); }
@@ -241,25 +243,23 @@ export default function DecisionSupportPage() {
 
       <section className="pd-panel pd-category-panel">
         <div className="pd-section-title"><div><span className="pd-step">02</span><h2>Pilih kategori data</h2></div></div>
-        <label className="pd-field">Kategori<select disabled={busy} value={category} onChange={(event) => { setCategory(event.target.value); setOffset(0); setSearch(""); setSelected([]); setDetail(null); latestDetail.current++; setDetailLoading(null); }}>
+        <label className="pd-field">Kategori<select aria-label="Kategori data" disabled={busy} value={category} onChange={(event) => { setCategory(event.target.value); setOffset(0); setSearch(""); setSelected([]); setDetail(null); latestDetail.current++; setDetailLoading(null); }}>
           {!category && <option value="">Pilih kategori data</option>}
           {categories.map((item) => <option key={item.key} value={item.key}>{item.name} · {item.product_count} data</option>)}
         </select></label>
         <p className="pd-muted">Kategori dibuat dari nilai kolom <code>category</code> pada CSV (huruf kecil, angka, _ atau -). Data laptop, kamera, audio, dan kategori lain tersimpan dan ditampilkan terpisah.</p>
-        {category === "tws" ? (
-          <div className="pd-model-status">
-            <span className={modelReady ? "pd-model-dot ready" : "pd-model-dot"} />
-            <div><b>{modelReady ? "Model ulasan TWS siap" : "Model ulasan TWS belum dilatih"}</b><p>{modelReady ? `Macro-F1 evaluasi ${modelMacroF1 == null ? "tidak tersedia" : (modelMacroF1 * 100).toFixed(1) + "%"}. Model ini hanya digunakan untuk ulasan TWS.` : "Analisis aspek AI TWS tersedia setelah ada dataset berlabel dan model terlatih."}</p></div>
-            {modelReady && <button type="button" className="pd-text-button" disabled={busy} onClick={analyzeReviews}>Analisis ulasan</button>}
+        {category ? <div className="pd-model-status">
+          <span className={modelReady ? "pd-model-dot ready" : "pd-model-dot"} />
+          <div><b>{modelReady ? "Model untuk kategori ini tersedia" : "Siapkan contoh ulasan untuk melatih AI"}</b>
+            <p>{modelReady ? `Macro-F1 evaluasi ${modelMacroF1 == null ? "belum tersedia" : (modelMacroF1 * 100).toFixed(1) + "%"}. Periksa hasil dan bukti ulasan sebelum mengambil keputusan.` : "Tinjau aspek dan sentimen dari komentar asli. Label yang kamu periksa menjadi bahan pelatihan dan evaluasi model."}</p>
           </div>
-        ) : category ? (
-          <div className="pd-model-status"><span className="pd-model-dot" /><div><b>Analisis AI belum tersedia untuk kategori ini</b><p>Perlu data berlabel dan model yang sesuai dengan kategori sebelum analisis aspek diaktifkan.</p></div></div>
-        ) : (
-          <div className="pd-model-status"><span className="pd-model-dot" /><div><b>Belum ada kategori berisi data</b><p>Impor CSV untuk menambahkan kategori dan mulai melihat katalog.</p></div></div>
-        )}
+          {modelReady && <button type="button" className="pd-text-button" disabled={busy} onClick={analyzeReviews}>Analisis ulasan</button>}
+        </div> : <p className="pd-muted">Impor data untuk membuat kategori, kemudian siapkan ulasan berlabel.</p>}
+        <button type="button" className="pd-primary" disabled={!category || busy} onClick={() => setShowAnnotations((current) => !current)}>{showAnnotations ? "Tutup peninjauan label" : "Tinjau data untuk AI"}</button>
       </section>
     </div>
 
+    {showAnnotations && category && <AnnotationWorkspace category={category} />}
     {busy && <div className="pd-processing-status" role="status" aria-live="polite"><LoaderCircle size={17} className="spin" /><div><b>{busyMessage}</b><span>Permintaan masih berjalan · {busyStartedAt ? `${Math.floor((now - busyStartedAt) / 60000).toString().padStart(2, "0")}:${Math.floor((now - busyStartedAt) / 1000 % 60).toString().padStart(2, "0")}` : "00:00"}</span></div><i /></div>}
     {message && <div className="pd-notice" role="status"><Check size={16} />{message}</div>}{error && <div className="pd-error" role="alert">{error}</div>}
 
@@ -308,7 +308,7 @@ export default function DecisionSupportPage() {
       })}</ul> : <p>Belum ada spesifikasi yang diimpor.</p>}
       <h3>Harga yang tercatat</h3>
       {detailRecord.prices?.length ? detailRecord.prices.map((item, index) => <p key={index}>{money(item.price, item.currency)} · <SourceLink url={item.source_url} name={item.source_name} /> · {date(item.observed_at)}</p>) : <p>Belum ada observasi harga.</p>}
-      {detailRecord.category_key === "tws" && <><h3>Insight aspek TWS</h3>{detailRecord.aspect_insights?.length ? detailRecord.aspect_insights.map((item, index) => <p key={index}>{ASPECTS.find(([key]) => key === item.aspect_key)?.[1] || item.aspect_key} · {item.sentiment} ({item.evidence_count} ulasan, confidence {Math.round(item.confidence * 100)}%)</p>) : <p>Belum ada hasil model ABSA.</p>}</>}
+      {<><h3>Analisis aspek</h3>{detailRecord.aspect_insights?.length ? detailRecord.aspect_insights.map((item, index) => <p key={index}>{categories.find((item) => item.key === detailRecord.category_key)?.aspects[item.aspect_key] || item.aspect_key} · {item.sentiment} ({item.evidence_count} ulasan, confidence {Math.round(item.confidence * 100)}%)</p>) : <p>Belum ada hasil analisis untuk produk ini.</p>}</>}
       <h3>Ulasan terbaru</h3>
       {detailRecord.reviews?.length ? <><p>Menampilkan hingga 100 ulasan terbaru.</p>{detailRecord.reviews.map((review) => <blockquote key={review.id}>{review.text ? `“${review.text}”` : <em>Pembeli memberi rating tanpa komentar teks.</em>}<small><SourceLink url={review.source_url} name={review.source_name} /> · rating {review.rating ?? "—"} · {date(review.review_date)}</small></blockquote>)}</> : <p>Belum ada ulasan.</p>}
     </dialog>}
