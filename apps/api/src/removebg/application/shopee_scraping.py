@@ -1,10 +1,8 @@
 import csv
 import json
 import logging
-import os
 import re
 import shutil
-import sys
 import threading
 import time
 import uuid
@@ -15,59 +13,11 @@ import requests
 
 from removebg.application.service import safe_name
 from removebg.config import OUTPUTS, prepare_dirs
-from removebg.domain import Cancelled
+from removebg.domain import Cancelled, spreadsheet_row
+from removebg.infrastructure.shopee_url import parse_shopee_url
 
 logger = logging.getLogger(__name__)
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
-PROFILE_DIR = Path("data/shopee_profile").resolve()
-COOKIES_FILE = Path("data/shopee_cookies.json").resolve()
-
-
-def get_saved_cookie_string() -> str:
-    if COOKIES_FILE.is_file():
-        try:
-            with open(COOKIES_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return (data.get("cookie_string") or "").strip()
-        except Exception:
-            pass
-    return ""
-
-
-def save_cookie_string(cookie_str: str):
-    if not cookie_str or not cookie_str.strip():
-        return
-    try:
-        COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        cookies_list = []
-        for part in cookie_str.split(";"):
-            if "=" in part:
-                k, v = part.strip().split("=", 1)
-                k = k.strip()
-                v = v.strip()
-                if k:
-                    cookies_list.append({"name": k, "value": v, "domain": ".shopee.co.id", "path": "/"})
-        with open(COOKIES_FILE, "w", encoding="utf-8") as f:
-            json.dump({"cookies": cookies_list, "cookie_string": cookie_str.strip(), "total": len(cookies_list)}, f, indent=2)
-    except Exception as e:
-        logger.warning(f"Gagal menyimpan cookies: {e}")
-
-
-def parse_shopee_url(url: str):
-    cleaned = str(url or "").strip()
-    match = re.search(r"i\.(\d+)\.(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-    match = re.search(r"/product/(\d+)/(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-    if "shope.ee" in cleaned or "s.shopee.co.id" in cleaned:
-        try:
-            resp = requests.head(cleaned, allow_redirects=True, timeout=10)
-            return parse_shopee_url(resp.url)
-        except Exception:
-            pass
-    return None, None
 
 
 def run_shopee_scraping_api(
@@ -131,7 +81,7 @@ def run_shopee_scraping_api(
         )
 
         try:
-            response = session.get(api_url, headers=headers, timeout=15)
+            response = session.get(api_url, headers=headers, timeout=15, allow_redirects=False)
         except Exception as exc:
             raise ValueError(f"Koneksi ke Shopee gagal: {exc}") from exc
 
@@ -195,6 +145,10 @@ def run_shopee_scraping_api(
                 "respon_penjual": seller_reply.strip(),
                 "like_count": r.get("like_count", 0),
             }
+            if with_comment_only and not review_item["ulasan"]:
+                continue
+            if with_media_only and not (image_urls or video_urls):
+                continue
             all_reviews.append(review_item)
 
             if len(all_reviews) >= max_reviews:
@@ -222,7 +176,6 @@ def run_shopee_scraping_playwright(
     except ImportError:
         raise ValueError("Playwright belum terpasang.")
 
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     canonical_url = f"https://shopee.co.id/product/{shop_id}/{item_id}"
 
     progress(0.05, "Membuka browser Playwright terisolasi…")
@@ -442,11 +395,6 @@ def run_shopee_scrape(
         raise ValueError("URL Shopee tidak valid. Pastikan link produk memuat Shop ID dan Item ID.")
 
     effective_cookie = (cookies or "").strip()
-    if not effective_cookie:
-        effective_cookie = get_saved_cookie_string()
-    else:
-        save_cookie_string(effective_cookie)
-
     prepare_dirs()
     job_dir = OUTPUTS / uuid.uuid4().hex[:12]
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -467,6 +415,8 @@ def run_shopee_scrape(
                 progress=progress,
                 cancel=cancel,
             )
+        except Cancelled:
+            raise
         except Exception as exc:
             logger.info(f"API mode tidak berhasil ({exc}), beralih otomatis ke Playwright browser.")
             reviews = []
@@ -504,7 +454,7 @@ def run_shopee_scrape(
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(reviews)
+        writer.writerows(spreadsheet_row(row) for row in reviews)
 
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(reviews, f, ensure_ascii=False, indent=2)

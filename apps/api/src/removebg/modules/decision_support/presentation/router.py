@@ -3,12 +3,11 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
-from removebg.modules.decision_support.application.csv_import import MAX_CSV_BYTES, inspect_rows, parse_csv
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from removebg.modules.decision_support.application.csv_import import MAX_CSV_BYTES, parse_csv
 from removebg.modules.decision_support.application.review_analysis import analyze_reviews
 from removebg.modules.decision_support.infrastructure.repository import (
-    existing_fingerprints,
-    import_rows,
+    process_import,
     list_categories,
     list_products,
     product_detail,
@@ -25,8 +24,9 @@ def categories():
 
 
 @router.get("/products")
-def products(category: str = Query(min_length=1, max_length=50), search: str = Query(default="", max_length=160)):
-    return {"products": list_products(category, search)}
+def products(category: str = Query(min_length=1, max_length=50), search: str = Query(default="", max_length=160),
+             limit: int = Query(default=50, ge=1, le=300), offset: int = Query(default=0, ge=0)):
+    return list_products(category, search, limit, offset)
 
 
 @router.get("/products/{product_id}")
@@ -37,7 +37,7 @@ def product(product_id: int):
     return result
 
 
-async def read_csv_upload(file):
+async def read_csv_upload(file, identity):
     name = Path(file.filename or "dataset.csv").name
     if Path(name).suffix.lower() != ".csv":
         await file.close()
@@ -47,33 +47,31 @@ async def read_csv_upload(file):
     if len(content) > MAX_CSV_BYTES:
         raise HTTPException(413, "Ukuran CSV maksimal 20 MB.")
     try:
-        return name, parse_csv(content)
+        return name, parse_csv(content, identity)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+async def import_file(file, category, brand, model, *, preview):
+    from starlette.concurrency import run_in_threadpool
+    name, rows = await read_csv_upload(file, {"category": category, "brand": brand, "model": model})
+    try:
+        return await run_in_threadpool(process_import, rows, name, uuid.uuid4().hex,
+                                       datetime.now(timezone.utc).isoformat(timespec="seconds"), preview=preview)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
 
 
 @router.post("/imports/preview")
-async def preview_import(file: UploadFile = File(...)):
-    name, rows = await read_csv_upload(file)
-    report = inspect_rows(rows, existing_fingerprints(rows))
-    report.pop("_row_status", None)
-    return {"source_name": name, **report}
+async def preview_import(file: UploadFile = File(...), category: str = Form(""),
+                         brand: str = Form(""), model: str = Form("")):
+    return await import_file(file, category, brand, model, preview=True)
 
 
 @router.post("/imports")
-async def commit_import(file: UploadFile = File(...)):
-    name, rows = await read_csv_upload(file)
-    report = inspect_rows(rows, existing_fingerprints(rows))
-    if report["accepted"] == 0:
-        raise HTTPException(400, "Tidak ada baris valid untuk disimpan.")
-    row_status = report.pop("_row_status")
-    try:
-        result = import_rows(rows, row_status, uuid.uuid4().hex, name,
-                             datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    except Exception as error:
-        logger.exception("Decision support CSV import failed")
-        raise HTTPException(500, "Import gagal; tidak ada perubahan yang disimpan.") from error
-    return {**result, "duplicates_skipped": report["duplicates"], "rejected": report["rejected"]}
+async def commit_import(file: UploadFile = File(...), category: str = Form(""),
+                        brand: str = Form(""), model: str = Form("")):
+    return await import_file(file, category, brand, model, preview=False)
 
 
 @router.get("/model")

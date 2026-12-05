@@ -77,6 +77,7 @@ def open_file(path: Path):
 # -------------------------------------------------------------
 def menu_shopee():
     from scripts.shopee_playwright_scraper import scrape_with_playwright
+    from removebg.infrastructure.shopee_session import get_saved_cookie_string
 
     print(f"\n{Color.BOLD}{Color.YELLOW}=== [1] SHOPEE REVIEW SCRAPER (CSV & JSON) ==={Color.RESET}")
     url = input(f"{Color.BOLD}Masukkan URL Produk Shopee:{Color.RESET} ").strip()
@@ -84,6 +85,7 @@ def menu_shopee():
         print(f"{Color.RED}[!] URL tidak boleh kosong.{Color.RESET}")
         return
 
+    use_saved = input("Gunakan sesi Shopee tersimpan? [y/N]: ").strip().lower() in {"y", "ya"}
     # Target ulasan
     lim_str = input(f"Target jumlah ulasan [50]: ").strip()
     limit = int(lim_str) if lim_str.isdigit() and int(lim_str) > 0 else 50
@@ -114,6 +116,7 @@ def menu_shopee():
     try:
         reviews = scrape_with_playwright(
             url=url,
+            cookie=get_saved_cookie_string() if use_saved else "",
             max_reviews=limit,
             headless=True,
             star_filter=star,
@@ -333,8 +336,8 @@ def menu_transcribe():
 # -------------------------------------------------------------
 def menu_spk():
     print(f"\n{Color.BOLD}{Color.YELLOW}=== [5] SISTEM PENDUKUNG KEPUTUSAN (SPK) ==={Color.RESET}")
-    print("Modul SPK (TOPSIS, SAW, AHP) terintegrasi dengan database keputusan lokal.")
-    print("Untuk visualisasi matriks kriteria dan perankingan grafik alternatif:")
+    print("Katalog dan perbandingan produk terintegrasi dengan database lokal.")
+    print("Untuk melihat harga, spesifikasi, dan ulasan berdampingan:")
     print("Sangat direkomendasikan membukanya di Web UI.")
     ask = input("\nBuka halaman SPK di Web UI sekarang? (y/n) [y]: ").strip().lower()
     if ask in ("", "y", "ya", "yes"):
@@ -360,15 +363,20 @@ def menu_shopee_session():
     print("\nPilihan:")
     print(" [1] 🚀 Buka Browser Chrome untuk Login (Bisa Scan QR via HP)")
     print(" [2] 📋 Tempel Cookie String Baru secara Manual")
+    print(" [3] Lupakan sesi tersimpan")
     print(" [0] Kembali")
 
-    c = input("\nPilih [1-2]: ").strip()
+    c = input("\nPilih [0-3]: ").strip()
+    if c == "3":
+        COOKIES_FILE.unlink(missing_ok=True)
+        print("Sesi tersimpan sudah dihapus.")
+        return
     if c == "1":
         login_main()
     elif c == "2":
         raw_cookie = input("\nTempelkan cookie lengkap Anda di sini:\n> ").strip()
         if raw_cookie:
-            from removebg.application.shopee_scraping import save_cookie_string
+            from removebg.infrastructure.shopee_session import save_cookie_string
             save_cookie_string(raw_cookie)
             print(f"{Color.GREEN}[✓] Cookie berhasil disimpan ke {COOKIES_FILE}!{Color.RESET}")
 
@@ -416,7 +424,7 @@ def main_interactive():
         print(f"  {Color.GREEN}[2]{Color.RESET} 🎬 {Color.BOLD}Video Downloader{Color.RESET} (TikTok, YouTube, IG, FB - Single & BANYAK)")
         print(f"  {Color.GREEN}[3]{Color.RESET} ✂️  {Color.BOLD}Hapus Background Foto{Color.RESET} (AI InSPyReNet - 1 Foto / Batch Folder)")
         print(f"  {Color.GREEN}[4]{Color.RESET} 🎙️  {Color.BOLD}Transkrip Audio / Video{Color.RESET} (Whisper AI ke Teks TXT)")
-        print(f"  {Color.GREEN}[5]{Color.RESET} 📊 {Color.BOLD}Sistem Pendukung Keputusan{Color.RESET} (SPK TOPSIS / SAW / AHP)")
+        print(f"  {Color.GREEN}[5]{Color.RESET} 📊 {Color.BOLD}Sistem Pendukung Keputusan{Color.RESET} (Katalog dan perbandingan produk)")
         print(f"  {Color.CYAN}[6]{Color.RESET} 🔑 {Color.BOLD}Kelola Sesi Login Shopee{Color.RESET} (QR Scan Helper)")
         print(f"  {Color.CYAN}[7]{Color.RESET} 🌐 {Color.BOLD}Buka Web UI di Browser{Color.RESET} (http://127.0.0.1:7860)")
         print(f"  {Color.RED}[0]{Color.RESET} 🚪 {Color.BOLD}Keluar{Color.RESET}")
@@ -452,6 +460,7 @@ def main():
     parser.add_argument("command", nargs="?", choices=["shopee", "video", "removebg", "transcribe", "web"], help="Perintah langsung")
     parser.add_argument("--url", type=str, help="URL target")
     parser.add_argument("--batch", type=str, help="File teks berisi daftar link (untuk video)")
+    parser.add_argument("--use-saved-cookie", action="store_true", help="Gunakan sesi Shopee tersimpan")
     parser.add_argument("--limit", type=int, default=50, help="Jumlah limit")
     parser.add_argument("--quality", type=str, default="Terbaik", help="Kualitas video (Terbaik, Audio, 1080p, 720p)")
 
@@ -480,7 +489,9 @@ def main():
     elif args.command == "shopee":
         from scripts.shopee_playwright_scraper import scrape_with_playwright
         if args.url:
-            scrape_with_playwright(url=args.url, max_reviews=args.limit, headless=True)
+            from removebg.infrastructure.shopee_session import get_saved_cookie_string
+            cookie = get_saved_cookie_string() if args.use_saved_cookie else ""
+            scrape_with_playwright(url=args.url, max_reviews=args.limit, headless=True, cookie=cookie)
         else:
             print("[!] Berikan --url.")
 

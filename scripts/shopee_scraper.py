@@ -25,56 +25,17 @@ from urllib.parse import urlparse
 
 import requests
 
+from removebg.domain import spreadsheet_row
+from removebg.infrastructure.shopee_session import get_saved_cookie_string
+from removebg.infrastructure.shopee_url import parse_shopee_url
+
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
-COOKIES_FILE = Path("data/shopee_cookies.json").resolve()
-
-
-def get_saved_cookie_string() -> str:
-    if COOKIES_FILE.is_file():
-        try:
-            with open(COOKIES_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return (data.get("cookie_string") or "").strip()
-        except Exception:
-            pass
-    return ""
-
-
-def parse_shopee_url(url: str):
-    """
-    Ekstrak shop_id dan item_id dari berbagai format URL Shopee:
-    - https://shopee.co.id/product/12345/67890
-    - https://shopee.co.id/Nama-Produk-i.12345.67890
-    - https://shopee.co.id/universal-link/product/12345/67890
-    """
-    cleaned = url.strip()
-    
-    # Format i.<shopid>.<itemid>
-    match = re.search(r"i\.(\d+)\.(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-    
-    # Format /product/<shopid>/<itemid>
-    match = re.search(r"/product/(\d+)/(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-
-    # Jika link pendek (shope.ee / s.shopee.co.id), resolve redirect
-    if "shope.ee" in cleaned or "s.shopee.co.id" in cleaned:
-        try:
-            print("Resolving short URL Shopee...")
-            resp = requests.head(cleaned, allow_redirects=True, timeout=10)
-            return parse_shopee_url(resp.url)
-        except Exception as e:
-            print(f"Gagal resolve redirect short link: {e}")
-
-    return None, None
 
 
 class ShopeeReviewScraper:
     def __init__(self, cookies: str = ""):
         self.session = requests.Session()
-        self.cookies_str = cookies.strip() or get_saved_cookie_string()
+        self.cookies_str = cookies.strip()
         
         # Headers standar browser agar tidak dicurigai sebagai bot kasar
         self.headers = {
@@ -127,7 +88,7 @@ class ShopeeReviewScraper:
             )
 
             try:
-                response = self.session.get(api_url, headers=self.headers, timeout=15)
+                response = self.session.get(api_url, headers=self.headers, timeout=15, allow_redirects=False)
                 
                 if response.status_code == 403:
                     print("\n[!] Error 403 Forbidden: Shopee memblokir request.")
@@ -198,6 +159,10 @@ class ShopeeReviewScraper:
                         "respon_penjual": seller_reply.strip(),
                         "like_count": r.get("like_count", 0),
                     }
+                    if with_comment_only and not review_item["ulasan"]:
+                        continue
+                    if with_media_only and not (image_urls or video_urls):
+                        continue
                     all_reviews.append(review_item)
 
                     if len(all_reviews) >= max_reviews:
@@ -244,7 +209,7 @@ def save_to_csv(reviews: list, filename: str):
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(reviews)
+        writer.writerows(spreadsheet_row(row) for row in reviews)
 
     print(f"[✓] File CSV berhasil disimpan di: {path.resolve()}")
 
@@ -322,6 +287,7 @@ def main():
     parser.add_argument("--star", type=int, default=0, choices=[0, 1, 2, 3, 4, 5], help="Filter rating bintang (0 = semua, 1-5 = bintang)")
     parser.add_argument("--media", action="store_true", help="Hanya ulasan yang memiliki foto/video")
     parser.add_argument("--comment", action="store_true", help="Hanya ulasan yang memiliki teks komentar")
+    parser.add_argument("--use-saved-cookie", action="store_true", help="Gunakan sesi yang tersimpan di PC ini")
     parser.add_argument("--cookie", type=str, default="", help="Cookie sesi Shopee untuk bypass blokir 403")
     parser.add_argument("--cookie-file", type=str, default="", help="File teks berisi cookie Shopee")
     parser.add_argument("--output", type=str, default="", help="Nama file output CSV (misal: hasil.csv)")
@@ -334,7 +300,7 @@ def main():
         return
 
     # Ambil cookie dari file jika diberikan
-    cookie_str = args.cookie
+    cookie_str = args.cookie or (get_saved_cookie_string() if args.use_saved_cookie else "")
     if args.cookie_file and os.path.exists(args.cookie_file):
         cookie_str = Path(args.cookie_file).read_text(encoding="utf-8").strip()
 

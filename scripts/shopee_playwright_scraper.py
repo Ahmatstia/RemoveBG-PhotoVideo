@@ -3,7 +3,7 @@ Shopee Review Scraper via Playwright (Browser Automation)
 ========================================================
 Skrip ini menggunakan browser Playwright otomatis sehingga:
 1. Memuat seluruh JavaScript, cookie, dan token anti-bot Shopee secara alami.
-2. Menggunakan cookie sesi Shopee yang tersimpan di data/shopee_cookies.json atau lewat --cookie.
+2. Menggunakan sesi Shopee hanya jika --use-saved-cookie atau --cookie dipilih.
 3. Menghapus overlay modal Shopee dan melakukan paginasi klik otomatis lewat JavaScript.
 4. Menyimpan hasil lengkap ke CSV (UTF-8 BOM siap buka di Excel) dan JSON.
 """
@@ -19,30 +19,11 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+from removebg.domain import spreadsheet_row
+from removebg.infrastructure.shopee_session import get_saved_cookie_string
+from removebg.infrastructure.shopee_url import parse_shopee_url
+
 SHOPEE_CDN_IMAGE = "https://down-id.img.susercontent.com/file/"
-COOKIES_FILE = Path("data/shopee_cookies.json").resolve()
-
-
-def parse_shopee_url(url: str):
-    cleaned = str(url or "").strip()
-    match = re.search(r"i\.(\d+)\.(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-    match = re.search(r"/product/(\d+)/(\d+)", cleaned)
-    if match:
-        return int(match.group(1)), int(match.group(2))
-    return None, None
-
-
-def get_saved_cookie_string() -> str:
-    if COOKIES_FILE.is_file():
-        try:
-            with open(COOKIES_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return (data.get("cookie_string") or "").strip()
-        except Exception:
-            pass
-    return ""
 
 
 def scrape_with_playwright(
@@ -61,7 +42,7 @@ def scrape_with_playwright(
         return []
 
     canonical_url = f"https://shopee.co.id/product/{shop_id}/{item_id}"
-    effective_cookie = cookie.strip() or get_saved_cookie_string()
+    effective_cookie = cookie.strip()
 
     print("\n" + "=" * 60)
     print("      SHOPEE SCRAPER - AUTOMATED BROWSER (PLAYWRIGHT)       ")
@@ -272,7 +253,7 @@ def scrape_with_playwright(
         with open(p_csv, "w", newline="", encoding="utf-8-sig") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(final_reviews)
+            writer.writerows(spreadsheet_row(row) for row in final_reviews)
 
         with open(final_json, "w", encoding="utf-8") as f:
             json.dump(final_reviews, f, ensure_ascii=False, indent=2)
@@ -288,6 +269,7 @@ def main():
     parser.add_argument("--url", type=str, required=True, help="URL produk Shopee")
     parser.add_argument("--limit", type=int, default=50, help="Jumlah ulasan target (default: 50)")
     parser.add_argument("--headless", action="store_true", help="Jalankan headless")
+    parser.add_argument("--use-saved-cookie", action="store_true", help="Gunakan sesi yang tersimpan di PC ini")
     parser.add_argument("--cookie", type=str, default="", help="Cookie sesi Shopee login (opsional)")
     parser.add_argument("--star", type=int, default=0, help="Filter rating bintang (0 = semua, 1-5)")
     parser.add_argument("--media", action="store_true", help="Hanya ulasan yang memiliki foto/video")
@@ -299,7 +281,7 @@ def main():
         url=args.url,
         max_reviews=args.limit,
         headless=args.headless,
-        cookie=args.cookie,
+        cookie=args.cookie or (get_saved_cookie_string() if args.use_saved_cookie else ""),
         star_filter=args.star,
         with_media=args.media,
         with_comment=args.comment,

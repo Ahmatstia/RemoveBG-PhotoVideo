@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, BarChart3, Check, ChevronDown, Database, FileUp, LoaderCircle, Sparkles } from "lucide-react";
-import { ChangeEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { analyzeReviews as requestReviewAnalysis, commitImport, getModelStatus, getProduct, listCategories, listProducts, previewImport } from "../api/client";
 import type { Category, ImportPreview, Product, ProductDetail } from "../types";
 import { ToolNavigation } from "@/components/tool-navigation";
@@ -25,7 +25,12 @@ export default function DecisionSupportPage() {
   const [category, setCategory] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<number[]>([]);
+  const [selected, setSelected] = useState<Product[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const latestRequest = useRef(0);
+  const [identity, setIdentity] = useState({ category: "", brand: "", model: "" });
   const [detail, setDetail] = useState<ProductDetail | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -46,19 +51,28 @@ export default function DecisionSupportPage() {
   }, []);
 
   const loadProducts = useCallback(async () => {
-    if (!category) { setProducts([]); return; }
-    const result = await listProducts(category, search);
+    const request = ++latestRequest.current;
+    if (!category) { setProducts([]); setTotal(0); setHasMore(false); return; }
+    const result = await listProducts(category, search, offset);
+    if (request !== latestRequest.current) return;
+    setTotal(result.total);
+    setHasMore(result.has_more);
     setProducts(result.products);
-  }, [category, search]);
+  }, [category, search, offset]);
 
   useEffect(() => {
     loadCategories().catch((reason) => setError(reason instanceof Error ? reason.message : "Gagal memuat kategori."));
-    loadProducts().catch((reason) => setError(reason instanceof Error ? reason.message : "Gagal memuat data."));
+
     getModelStatus().then((result) => {
       setModelReady(result.ready);
       setModelMacroF1(result.evaluation?.macro_f1 ?? null);
     }).catch(() => {});
-  }, [loadCategories, loadProducts]);
+  }, [loadCategories]);
+
+  useEffect(() => {
+    loadProducts().catch((reason) => setError(reason instanceof Error ? reason.message : "Gagal memuat data."));
+    return () => { latestRequest.current++; };
+  }, [loadProducts]);
 
   useEffect(() => {
     if (!busy) return;
@@ -71,8 +85,12 @@ export default function DecisionSupportPage() {
     event.target.value = "";
     setFile(picked); setPreview(null); setError(""); setMessage("");
     if (!picked) return;
-    setBusy(true); setBusyMessage("Memeriksa struktur CSV dan baris yang bisa diimpor…"); setBusyStartedAt(Date.now());
-    try { setPreview(await previewImport(picked)); }
+    await checkFile(picked);
+  }
+
+  async function checkFile(picked: File) {
+    setError(""); setBusy(true); setBusyMessage("Memeriksa struktur CSV dan baris yang bisa diimpor…"); setBusyStartedAt(Date.now());
+    try { setPreview(await previewImport(picked, identity)); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Tidak bisa membaca CSV."); }
     finally { setBusy(false); setBusyMessage(""); setBusyStartedAt(null); }
   }
@@ -81,7 +99,7 @@ export default function DecisionSupportPage() {
     if (!file) return;
     setBusy(true); setBusyMessage("Menyimpan baris valid ke database lokal…"); setBusyStartedAt(Date.now()); setError(""); setMessage("");
     try {
-      const result = await commitImport(file);
+      const result = await commitImport(file, identity);
       setMessage(`Import selesai: ${result.products_added} produk, ${result.reviews_added} ulasan, ${result.prices_added} observasi harga.`);
       setFile(null); setPreview(null);
       await loadCategories();
@@ -106,8 +124,8 @@ export default function DecisionSupportPage() {
     finally { setBusy(false); setBusyMessage(""); setBusyStartedAt(null); }
   }
 
-  function toggleCompare(id: number) {
-    setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length < 3 ? [...current, id] : current);
+  function toggleCompare(product: Product) {
+    setSelected((current) => current.some((item) => item.id === product.id) ? current.filter((item) => item.id !== product.id) : current.length < 3 ? [...current, product] : current);
   }
 
   function downloadTemplate() {
@@ -116,7 +134,7 @@ export default function DecisionSupportPage() {
     const anchor = document.createElement("a"); anchor.href = href; anchor.download = "template-data-produk.csv"; anchor.click(); URL.revokeObjectURL(href);
   }
 
-  const compared = products.filter((product) => selected.includes(product.id));
+  const compared = selected.map((item) => products.find((product) => product.id === item.id) || item);
   const activeCategory = categories.find((item) => item.key === category);
   const detailRecord = detail;
 
@@ -134,7 +152,14 @@ export default function DecisionSupportPage() {
       <section className="pd-panel pd-import">
         <div className="pd-section-title"><div><span className="pd-step">01</span><h2>Masukkan data produk</h2></div><button className="pd-text-button" type="button" onClick={downloadTemplate}>Unduh template CSV</button></div>
         <p className="pd-muted">Tambahkan data dari kategori apa pun. Satu baris berisi satu produk dan observasi harga, spesifikasi, atau ulasan; data tersimpan lokal.</p>
-        <label className="pd-upload"><FileUp size={19} /><span>{file ? file.name : "Pilih CSV dari komputer"}</span><input type="file" accept=".csv,text/csv" onChange={selectFile} /></label>
+        <fieldset disabled={busy}><legend>Identitas produk untuk CSV Shopee</legend>
+          {(["category", "brand", "model"] as const).map((key) => <label className="pd-field" key={key}>
+            {{category: "Kategori produk", brand: "Merek", model: "Model produk"}[key]}
+            <input value={identity[key]} onChange={(event) => { setIdentity({...identity, [key]: event.target.value}); setPreview(null); }} />
+          </label>)}
+        </fieldset>
+        <label className="pd-upload"><FileUp size={19} /><span>{file ? file.name : "Pilih CSV dari komputer"}</span><input type="file" disabled={busy} accept=".csv,text/csv" onChange={selectFile} /></label>
+        {file && !preview && !busy && <button type="button" onClick={() => checkFile(file)}>Periksa CSV</button>}
         {preview && <div className="pd-import-report"><b>Pratinjau · {preview.source_name}</b><div className="pd-stats"><span>{preview.rows_seen}<small>baris</small></span><span>{preview.distinct_products}<small>produk</small></span><span>{preview.accepted}<small>bisa diimpor</small></span><span>{preview.duplicates + preview.rejected}<small>duplikat / ditolak</small></span></div>
           {preview.rows.some((row) => row.reason) && <details><summary>Lihat baris bermasalah</summary><ul>{preview.rows.filter((row) => row.reason).slice(0, 12).map((row) => <li key={row.line}>Baris {row.line}: {row.reason}</li>)}</ul></details>}
           <button className="pd-primary" type="button" onClick={importFile} disabled={busy || preview.accepted === 0}>{busy ? "Memproses…" : "Simpan data valid"}</button></div>}
@@ -143,7 +168,7 @@ export default function DecisionSupportPage() {
 
       <section className="pd-panel pd-category-panel">
         <div className="pd-section-title"><div><span className="pd-step">02</span><h2>Pilih kategori data</h2></div></div>
-        <label className="pd-field">Kategori<select value={category} onChange={(event) => { setCategory(event.target.value); setSelected([]); setDetail(null); }}>
+        <label className="pd-field">Kategori<select value={category} onChange={(event) => { setCategory(event.target.value); setOffset(0); setSearch(""); setSelected([]); setDetail(null); }}>
           {!category && <option value="">Pilih kategori data</option>}
           {categories.map((item) => <option key={item.key} value={item.key}>{item.name} · {item.product_count} data</option>)}
         </select></label>
@@ -166,16 +191,17 @@ export default function DecisionSupportPage() {
     {message && <div className="pd-notice"><Check size={16} />{message}</div>}{error && <div className="pd-error" role="alert">{error}</div>}
 
     <section className="pd-panel pd-catalog">
-      <div className="pd-section-title"><div><span className="pd-step">03</span><h2>{activeCategory?.name || "Katalog data"}</h2></div><span className="pd-product-count">{products.length} produk</span></div>
-      <div className="pd-catalog-tools"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari brand atau model…" /><span>Pilih hingga 3 produk untuk dibandingkan</span></div>
+      <div className="pd-section-title"><div><span className="pd-step">03</span><h2>{activeCategory?.name || "Katalog data"}</h2></div><span className="pd-product-count">{total} produk</span></div>
+      <div className="pd-catalog-tools"><input value={search} onChange={(event) => { setOffset(0); setSearch(event.target.value); }} placeholder="Cari brand atau model…" /><span>Pilih hingga 3 produk untuk dibandingkan</span></div>
       {products.length ? <div className="pd-product-list">{products.map((product) => <article className="pd-product" key={product.id}>
-        <label className="pd-compare-check" title="Pilih untuk perbandingan"><input type="checkbox" checked={selected.includes(product.id)} onChange={() => toggleCompare(product.id)} disabled={!selected.includes(product.id) && selected.length >= 3} /><span /></label>
+        <label className="pd-compare-check" title="Pilih untuk perbandingan"><input type="checkbox" checked={selected.some((item) => item.id === product.id)} onChange={() => toggleCompare(product)} disabled={!selected.some((item) => item.id === product.id) && selected.length >= 3} /><span /></label>
         <div className="pd-product-name"><b>{product.brand} {product.model}</b><small>{product.variant || "Model standar"}</small></div>
         <div className="pd-product-price">{money(product.latest_price, product.currency || "IDR")}<small>{product.review_count} ulasan · rating {product.average_rating ?? "—"}</small></div>
         <button className="pd-icon-button" onClick={() => openDetail(product.id)} aria-label={`Detail ${product.brand} ${product.model}`}><ChevronDown size={17} /></button>
-      </article>)}</div> : <div className="pd-empty"><Database size={22} /><b>Belum ada data di kategori ini</b><span>Impor CSV dengan kolom kategori, brand, dan model untuk mulai membandingkan.</span></div>}
+      </article>)}</div> : <div className="pd-empty"><Database size={22} /><b>{search.trim() ? "Tidak ada produk yang cocok." : "Belum ada data di kategori ini"}</b><span>{search.trim() ? "Coba kata pencarian lain." : "Impor CSV untuk mulai membandingkan."}</span></div>}
     </section>
 
+    {(offset > 0 || hasMore) && <nav aria-label="Halaman katalog"><button type="button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 50))}>Sebelumnya</button> <span>Halaman {Math.floor(offset / 50) + 1}</span> <button type="button" disabled={!hasMore} onClick={() => setOffset(offset + 50)}>Berikutnya</button></nav>}
     {compared.length > 1 && <section className="pd-panel pd-compare"><div className="pd-section-title"><div><span className="pd-step">04</span><h2>Perbandingan</h2></div><button className="pd-text-button" onClick={() => setSelected([])}>Hapus pilihan</button></div><div className="pd-compare-grid">{compared.map((product) => <article key={product.id}><b>{product.brand} {product.model}</b><span>Harga: {money(product.latest_price, product.currency || "IDR")}</span><span>Rating: {product.average_rating ?? "Data belum tersedia"}</span><span>Jumlah ulasan: {product.review_count}</span><span>Waktu harga: {date(product.price_observed_at)}</span>{Object.entries(product.specs).map(([key, value]) => <span key={key}>{key}: {value}</span>)}</article>)}</div></section>}
 
     {detailRecord && <div className="pd-modal-backdrop" onClick={() => setDetail(null)}><section className="pd-modal" onClick={(event) => event.stopPropagation()}><button className="pd-modal-close" onClick={() => setDetail(null)}>Tutup</button><h2>{detailRecord.brand} {detailRecord.model}</h2><p className="pd-muted">{detailRecord.variant || "Model standar"}</p><h3>Spesifikasi</h3>{Object.keys(detailRecord.specs || {}).length ? <ul>{Object.entries(detailRecord.specs || {}).map(([key, value]) => { const source = detailRecord.specification_sources?.find((item) => item.attribute_key === key); return <li key={key}>{key}: {value}{source ? ` · ${source.source_name} · ${date(source.observed_at)}` : ""}</li>; })}</ul> : <p>Belum ada spesifikasi yang diimpor.</p>}<h3>Harga yang tercatat</h3>{detailRecord.prices?.length ? detailRecord.prices.map((item, index) => <p key={index}>{money(item.price, item.currency)} · {item.source_name} · {date(item.observed_at)}</p>) : <p>Belum ada observasi harga.</p>}{detailRecord.category_key === "tws" && <><h3>Insight aspek TWS</h3>{detailRecord.aspect_insights?.length ? detailRecord.aspect_insights.map((item, index) => <p key={index}>{ASPECTS.find(([key]) => key === item.aspect_key)?.[1] || item.aspect_key}: {item.sentiment} ({item.evidence_count} ulasan; confidence {Math.round(item.confidence * 100)}%)</p>) : <p>Belum ada hasil model ABSA.</p>}</>}<h3>Bukti ulasan</h3>{detailRecord.reviews?.length ? detailRecord.reviews.map((review, index) => <blockquote key={index}>“{review.text}”<small>{review.source_name} · rating {review.rating ?? "—"} · {date(review.review_date)}</small></blockquote>) : <p>Belum ada ulasan.</p>}</section></div>}

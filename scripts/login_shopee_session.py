@@ -1,29 +1,16 @@
-"""
-Shopee Session Initializer & Login Helper
-========================================
-Skrip ini membuka jendela Google Chrome dengan profil data/shopee_profile.
-Anda cukup login ke akun Shopee sekali saja (bisa scan QR via aplikasi Shopee di HP).
-Setelah berhasil login, sesi dan seluruh cookie akan diekstrak dan disimpan otomatis ke:
-1. data/shopee_cookies.json (digunakan otomatis oleh mode API Cepat dan Playwright)
-2. data/shopee_profile (digunakan otomatis oleh Playwright persistent browser)
-"""
+"""Masuk melalui browser sementara dan simpan sesi Shopee atas permintaan pengguna."""
 
-import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-PROFILE_DIR = Path("data/shopee_profile").resolve()
-COOKIES_FILE = Path("data/shopee_cookies.json").resolve()
+from removebg.infrastructure.shopee_session import COOKIES_FILE, save_cookie_string
 
 
 def main():
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    COOKIES_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     print("=" * 65)
     print("       SHOPEE SESSION INITIALIZER (LOGIN RESMI SEKALI SAJA)       ")
     print("=" * 65)
-    print(f"[*] Lokasi profil browser: {PROFILE_DIR}")
     print("[*] Membuka Google Chrome...")
     print("[*] CARA LOGIN CEPAT:")
     print("    1. Pada jendela Chrome yang terbuka, Anda bisa scan QR dengan aplikasi Shopee di HP")
@@ -36,15 +23,13 @@ def main():
         use_chrome = chrome_exe.is_file()
 
         launch_kwargs = {
-            "user_data_dir": str(PROFILE_DIR),
             "headless": False,
-            "viewport": {"width": 1280, "height": 850},
-            "args": ["--disable-blink-features=AutomationControlled"],
         }
         if use_chrome:
             launch_kwargs["channel"] = "chrome"
 
-        context = p.chromium.launch_persistent_context(**launch_kwargs)
+        browser = p.chromium.launch(**launch_kwargs)
+        context = browser.new_context(viewport={"width": 1280, "height": 850})
         page = context.new_page()
 
         print("[*] Mengarahkan ke halaman login Shopee...")
@@ -56,21 +41,19 @@ def main():
         try:
             input("\n--> Tekan ENTER di sini setelah Anda selesai login di jendela Chrome... ")
         except (KeyboardInterrupt, EOFError):
-            pass
+            return
 
         # Ekstrak semua cookies
-        cookies = context.cookies()
+        cookies = context.cookies("https://shopee.co.id")
         context.close()
 
     cookie_parts = [f"{c['name']}={c['value']}" for c in cookies]
     cookie_str = "; ".join(cookie_parts)
 
-    with open(COOKIES_FILE, "w", encoding="utf-8") as f:
-        json.dump({
-            "cookies": cookies,
-            "cookie_string": cookie_str,
-            "total": len(cookies),
-        }, f, indent=2)
+    if not cookie_str:
+        print("Tidak ada cookie Shopee untuk disimpan.")
+        return
+    save_cookie_string(cookie_str)
 
     has_login_token = any(c['name'] in ('SPC_EC', 'SPC_U', 'SPC_SI') for c in cookies)
 

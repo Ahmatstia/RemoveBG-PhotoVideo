@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import math
+import json
 import re
 from datetime import datetime, timezone
 
@@ -29,7 +30,7 @@ def normalize_timestamp(value, default=None):
     return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def parse_csv(content):
+def parse_csv(content, identity=None):
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError as error:
@@ -37,13 +38,27 @@ def parse_csv(content):
     reader = csv.DictReader(io.StringIO(text))
     headers = {str(item or "").strip().lower() for item in (reader.fieldnames or [])}
     missing = {"category", "brand", "model"} - headers
-    if missing:
+    shopee = {"ulasan", "rating_bintang", "review_id"} <= headers
+    if shopee and missing:
+        if not identity or not all(str(identity.get(k) or "").strip() for k in missing):
+            raise ValueError("Lengkapi kategori, merek, dan model untuk CSV Shopee.")
+    elif missing:
         raise ValueError("Kolom wajib tidak ditemukan: " + ", ".join(sorted(missing)))
     rows = []
+    rating_counts = {}
     for index, raw in enumerate(reader, 2):
         if index > MAX_ROWS + 1:
             raise ValueError(f"Maksimal {MAX_ROWS} baris per import.")
         row = {str(key or "").strip().lower(): str(value or "").strip() for key, value in raw.items()}
+        if shopee:
+            # CSV exports escape spreadsheet formula cells with a leading apostrophe.
+            for key, value in row.items():
+                if value.startswith("'") and value[1:].lstrip().startswith(("=", "+", "-", "@", "'")):
+                    row[key] = value[1:]
+            row.update({key: identity[key].strip() for key in missing})
+            row.update(review_text=row.get("ulasan", ""), rating=row.get("rating_bintang", ""),
+                       review_date=row.get("tanggal", ""), variant=row.get("varian", ""),
+                       source_name="Shopee")
         brand, model = row.get("brand", ""), row.get("model", "")
         problems = []
         if not brand or not model:
@@ -76,12 +91,24 @@ def parse_csv(content):
             problems.append("currency harus berupa kode tiga huruf seperti IDR")
         try:
             observed_at = normalize_timestamp(row.get("observed_at"))
+            if shopee and row.get("review_date"):
+                row["review_date"] = datetime.fromisoformat(row["review_date"]).astimezone().isoformat()
             review_date = normalize_timestamp(row.get("review_date"), default="") if row.get("review_date") else ""
         except ValueError:
             observed_at, review_date = utc_now(), ""
             problems.append("observed_at/review_date harus berupa tanggal ISO seperti 2026-10-31")
         specs = {key[5:]: value for key, value in row.items() if key.startswith("spec_") and len(key) > 5 and value}
         fingerprint = hashlib.sha256(normalize_text(review_text).encode("utf-8")).hexdigest() if review_text else ""
+        if shopee and row.get("review_id"):
+            fingerprint = "shopee:" + row["review_id"]
+        elif rating is not None and not review_text:
+            identity_key = [row.get("source_name", ""), row.get("source_url", ""), review_date, rating]
+            digest = hashlib.sha256(json.dumps(identity_key).encode()).hexdigest()
+            group = (category, brand.casefold(), model.casefold(), row.get("variant", "").casefold(), digest)
+            count = rating_counts.get(group, 0)
+            fingerprint = f"rating:{digest}:{count}"
+            if not problems:
+                rating_counts[group] = count + 1
         rows.append({
             "line": index, "category": category, "brand": brand[:120], "model": model[:180],
             "variant": row.get("variant", "")[:120], "price": price,
@@ -89,31 +116,6 @@ def parse_csv(content):
             "review_text": review_text, "review_date": review_date[:40],
             "source_name": (row.get("source_name") or "CSV import")[:160],
             "source_url": row.get("source_url", "")[:2000], "observed_at": observed_at,
-            "specs": specs, "fingerprint": fingerprint, "problems": problems,
+            "explicit_date": bool(row.get("observed_at")), "specs": specs, "fingerprint": fingerprint, "problems": problems,
         })
     return rows
-
-
-def inspect_rows(rows, existing):
-    product_keys, seen = set(), set()
-    accepted = duplicates = rejected = 0
-    details = []
-    for row in rows:
-        key = (row["category"], row["brand"].casefold(), row["model"].casefold(), row["variant"].casefold())
-        fingerprint = row["fingerprint"]
-        reason = "; ".join(row["problems"])
-        if not reason and fingerprint and (key, fingerprint) in seen:
-            reason, duplicates = "review duplikat dalam file", duplicates + 1
-        elif not reason and fingerprint and (key, fingerprint) in existing:
-            reason, duplicates = "review sudah pernah diimpor", duplicates + 1
-        if reason:
-            rejected += 1 if row["problems"] else 0
-        else:
-            accepted += 1
-            product_keys.add(key)
-            if fingerprint:
-                seen.add((key, fingerprint))
-        details.append({"line": row["line"], "status": "valid" if not reason else "duplicate" if "duplikat" in reason or "pernah diimpor" in reason else "rejected", "reason": reason})
-    return {"rows_seen": len(rows), "accepted": accepted, "duplicates": duplicates,
-            "rejected": rejected, "distinct_products": len(product_keys), "rows": details[:250],
-            "_row_status": {item["line"]: item["status"] for item in details}}

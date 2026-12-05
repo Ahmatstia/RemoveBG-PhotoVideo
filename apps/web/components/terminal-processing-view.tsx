@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 type ProcessingJob = {
   kind: string;
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  state: "queued" | "running" | "partial" | "completed" | "failed" | "cancelled";
   progress: number;
   message: string;
   error?: string | null;
@@ -55,7 +55,7 @@ export function TerminalProcessingView({ job, busy, featureTitle, hasPartialResu
   }, [active]);
 
   const elapsed = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const stateLabel = failed ? "Gagal" : cancelled ? "Dibatalkan" : completed ? "Selesai" : job?.state === "queued" ? "Dalam antrean" : "Berjalan";
+  const stateLabel = job?.state === "partial" ? "Sebagian selesai" : failed ? "Gagal" : cancelled ? "Dibatalkan" : completed ? "Selesai" : job?.state === "queued" ? "Dalam antrean" : "Berjalan";
 
   return (
     <section className="processing-console" aria-label={`Proses ${featureTitle}`}>
@@ -89,9 +89,9 @@ export function TerminalProcessingView({ job, busy, featureTitle, hasPartialResu
         {completed && <div className="processing-done"><CheckCircle2 size={14} />Selesai dalam {elapsed}</div>}
       </div>
 
-      {(completed || (cancelled && hasPartialResult)) && onViewResult && (
+      {(completed || (!active && hasPartialResult)) && onViewResult && (
         <footer className="processing-result-gate">
-          <div><b>{completed ? "Hasil siap dilihat" : "Hasil sebagian tersedia"}</b><span>Pratinjau dan tombol simpan tersedia setelah dibuka.</span></div>
+          <div><b>{completed ? "Hasil siap dilihat" : failed ? "Rincian kegagalan" : "Hasil sebagian tersedia"}</b><span>Pratinjau dan tombol simpan tersedia setelah dibuka.</span></div>
           <button type="button" onClick={onViewResult}><Eye size={16} />Lihat hasil<ChevronRight size={16} /></button>
         </footer>
       )}

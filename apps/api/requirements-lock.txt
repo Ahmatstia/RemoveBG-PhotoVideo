@@ -35,6 +35,10 @@ greenlet==3.5.6
     # via playwright
 h11==0.16.0
     # via uvicorn
+httpcore==1.0.9
+    # via httpx
+httpx==0.28.1
+    # via removebg-local (tests)
 huggingface-hub==0.36.2
     # via
     #   removebg-local (pyproject.toml)
@@ -86,6 +90,8 @@ pygments==2.21.0
     # via pytest
 pytest==9.1.1
     # via removebg-local (pyproject.toml)
+python-multipart==0.0.32
+    # via removebg-local
 pyyaml==6.0.3
     # via
     #   huggingface-hub

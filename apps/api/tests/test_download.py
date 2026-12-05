@@ -9,7 +9,7 @@ import pytest
 
 from removebg.application import youtube_download
 from removebg.infrastructure import youtube_video
-from removebg.infrastructure import browser_capture
+from removebg.infrastructure import browser_capture, public_network
 
 
 @pytest.mark.parametrize("url", [
@@ -48,7 +48,7 @@ def test_generic_download_rejects_local_or_invalid_urls(url):
     "http://8.8.8.8/video.mp4",
 ])
 def test_browser_capture_accepts_public_http_urls(url, monkeypatch):
-    monkeypatch.setattr(browser_capture.socket, "getaddrinfo", lambda *_args: [(None, None, None, None, ("93.184.216.34", 0))])
+    monkeypatch.setattr(public_network.socket, "getaddrinfo", lambda *_args, **_kwargs: [(None, None, None, None, ("93.184.216.34", 0))])
     assert browser_capture.is_public_http_url(url)
 
 
@@ -64,15 +64,15 @@ def test_browser_capture_rejects_non_public_urls(url):
 
 
 def test_browser_capture_rejects_hosts_resolving_to_private_addresses(monkeypatch):
-    monkeypatch.setattr(browser_capture.socket, "getaddrinfo", lambda *_args: [(None, None, None, None, ("10.0.0.4", 0))])
+    monkeypatch.setattr(public_network.socket, "getaddrinfo", lambda *_args, **_kwargs: [(None, None, None, None, ("10.0.0.4", 0))])
     assert not browser_capture.is_public_http_url("https://example.com/video")
 
 
 def test_browser_capture_reports_dns_failures_as_connection_issues(monkeypatch):
-    def fail_dns(*_args):
-        raise browser_capture.socket.gaierror("name resolution failed")
+    def fail_dns(*_args, **_kwargs):
+        raise public_network.socket.gaierror("name resolution failed")
 
-    monkeypatch.setattr(browser_capture.socket, "getaddrinfo", fail_dns)
+    monkeypatch.setattr(public_network.socket, "getaddrinfo", fail_dns)
     assert "DNS" in browser_capture.public_http_url_error("https://example.com/video")
 
 

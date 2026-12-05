@@ -7,6 +7,7 @@ import imageio_ffmpeg
 from yt_dlp import YoutubeDL
 
 from removebg.domain import Cancelled
+from removebg.infrastructure.public_network import public_proxy
 from removebg.infrastructure.youtube_common import youtube_url
 
 
@@ -33,7 +34,8 @@ def download_audio(url, folder: Path, progress, cancel: threading.Event):
         "progress_hooks": [report_download],
     }
     try:
-        with YoutubeDL(options) as downloader:
+        with public_proxy() as proxy, YoutubeDL({**options, "proxy": proxy.url, "hls_prefer_native": True,
+                "external_downloader_args": {"ffmpeg_i": ["-protocol_whitelist", "data"]}}) as downloader:
             info = downloader.extract_info(youtube_url(url), download=True)
             source = Path(downloader.prepare_filename(info))
     except Cancelled:

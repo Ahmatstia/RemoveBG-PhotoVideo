@@ -1,9 +1,12 @@
+import os
 import shutil
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-OUTPUTS = Path(tempfile.gettempdir()) / "RemoveBG-Local" / "outputs"
+PORT = int(os.environ.get("MYTOOLS_PORT", "7860"))
+CACHE_NAME = "RemoveBG-Local" if PORT == 7860 else f"RemoveBG-Local-{PORT}"
+OUTPUTS = Path(tempfile.gettempdir()) / CACHE_NAME / "outputs"
 MODELS = ROOT / "models"
 SAM_ID = "facebook/sam2.1-hiera-small"
 

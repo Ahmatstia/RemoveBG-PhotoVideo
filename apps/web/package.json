@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1"
+    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ../../run.ps1 -Mode Use"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 type JobSummary = {
   id: string;
   kind: string;
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  state: "queued" | "running" | "partial" | "completed" | "failed" | "cancelled";
   progress: number;
   message: string;
   created_at: number;
@@ -14,7 +14,7 @@ type JobSummary = {
   finished_at: number | null;
 };
 
-const API = process.env.NODE_ENV === "development" ? "http://127.0.0.1:7860" : "";
+import { API, apiFetch } from "@/local-api";
 const LABELS: Record<string, string> = {
   video: "Hapus latar video", photo: "Hapus latar foto", transcription: "Transkripsi",
   download: "Unduh media", scraping: "Scraping ulasan Shopee",
@@ -32,7 +32,7 @@ export function JobActivityCenter() {
     let timer: number;
     const refresh = async () => {
       try {
-        const response = await fetch(API + "/api/jobs", { cache: "no-store" });
+        const response = await apiFetch(API + "/api/jobs", { cache: "no-store" });
         if (response.ok) {
           const data: { jobs: JobSummary[] } = await response.json();
           if (mounted) {
@@ -55,11 +55,11 @@ export function JobActivityCenter() {
   }, [hasActiveJobs]);
 
   async function cancel(jobId: string) {
-    await fetch(API + "/api/jobs/" + jobId + "/cancel", { method: "POST" }).catch(() => {});
+    await apiFetch(API + "/api/jobs/" + jobId + "/cancel", { method: "POST" }).catch(() => {});
   }
 
   async function remove(jobId: string) {
-    const response = await fetch(API + "/api/jobs/" + jobId, { method: "DELETE" }).catch(() => null);
+    const response = await apiFetch(API + "/api/jobs/" + jobId, { method: "DELETE" }).catch(() => null);
     if (response?.ok) setJobs((current) => current.filter((job) => job.id !== jobId));
   }
 
@@ -82,7 +82,7 @@ export function JobActivityCenter() {
             const end = job.finished_at || now / 1000;
             const seconds = Math.max(0, Math.floor(end - start));
             const href = job.kind === "scraping" ? `/scraping?job=${job.id}` : `/?tool=${job.kind}&job=${job.id}`;
-            const stateLabel = job.state === "queued" ? "Menunggu proses lain" : job.state === "running" ? "Sedang berjalan" : job.state === "completed" ? "Selesai" : job.state === "failed" ? "Gagal" : "Dibatalkan";
+            const stateLabel = job.state === "queued" ? "Menunggu proses lain" : job.state === "running" ? "Sedang berjalan" : job.state === "completed" ? "Selesai" : job.state === "partial" ? "Sebagian selesai" : job.state === "failed" ? "Gagal" : "Dibatalkan";
             return <article className="job-center-item" key={job.id}>
               <a href={href} className="job-center-link">
                 <span className={`job-center-dot ${job.state}`} />

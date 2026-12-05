@@ -20,6 +20,8 @@ uv pip install --python .venv/Scripts/python.exe --no-deps -e apps/api
 if ($LASTEXITCODE) { throw 'Instalasi aplikasi gagal.' }
 & .venv/Scripts/python.exe -c "import torch; assert torch.cuda.is_available(), 'CUDA tidak tersedia'; print(torch.cuda.get_device_name(0))"
 if ($LASTEXITCODE) { throw 'Pemeriksaan GPU gagal.' }
+& .venv/Scripts/python.exe -c "from removebg.api import app"
+if ($LASTEXITCODE) { throw 'API gagal dimuat.' }
 Push-Location apps/web
 try {
     npm ci

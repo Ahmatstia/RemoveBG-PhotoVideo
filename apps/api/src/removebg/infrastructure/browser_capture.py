@@ -1,36 +1,22 @@
-import ipaddress
 import os
 import shutil
-import socket
 import threading
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 
+from removebg.infrastructure.public_network import public_proxy, resolve_public
+
+
 def public_http_url_error(url):
-    parsed = urlparse(str(url or ""))
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-        return "Masukkan URL website yang valid dan diawali http:// atau https://."
-    host = parsed.hostname.rstrip(".").lower()
-    if host == "localhost" or host.endswith((".localhost", ".local")):
-        return "Link umum hanya menerima alamat website publik."
     try:
-        addresses = {ipaddress.ip_address(host)}
-    except ValueError:
-        try:
-            addresses = {
-                ipaddress.ip_address(result[4][0])
-                for result in socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-            }
-        except OSError:
-            return "Domain tidak bisa ditemukan melalui DNS. Periksa koneksi atau VPN, lalu coba lagi."
-        except ValueError:
-            return "Port URL tidak valid."
-        if not addresses:
-            return "Domain tidak mengarah ke alamat IP yang bisa dijangkau."
-    if not all(address.is_global for address in addresses):
-        return "Link umum hanya menerima alamat website publik."
+        parsed = urlparse(str(url or ""))
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Masukkan URL website publik dengan alamat HTTP atau HTTPS.")
+        resolve_public(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except ValueError as error:
+        return str(error)
     return None
 
 
@@ -65,11 +51,12 @@ def run_browser_capture(url, session, cancel):
     session.update(state="opening", message="Membuka halaman di browser sementara…")
     browser = None
     try:
-        with sync_playwright() as playwright:
+        with public_proxy() as proxy, sync_playwright() as playwright:
             browser = playwright.chromium.launch(
                 executable_path=chrome,
                 headless=False,
-                args=["--no-first-run", "--no-default-browser-check"],
+                proxy=proxy.browser,
+                args=["--no-first-run", "--no-default-browser-check", "--disable-quic", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
             )
             context = browser.new_context(accept_downloads=False, service_workers="block")
 
@@ -85,7 +72,7 @@ def run_browser_capture(url, session, cancel):
             context.route("**/*", protect_private_network)
 
             def inspect_response(response):
-                if response.status >= 400:
+                if not 200 <= response.status < 300:
                     return
                 media_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
                 path = urlparse(response.url).path.lower()
@@ -106,6 +93,7 @@ def run_browser_capture(url, session, cancel):
 
             context.on("page", lambda page: page.on("response", inspect_response))
             page = context.new_page()
+            response = None
             try:
                 response = page.goto(url, wait_until="commit", timeout=20_000)
             except PlaywrightError as error:
@@ -122,13 +110,15 @@ def run_browser_capture(url, session, cancel):
                 raise ValueError(
                     f"Situs membalas HTTP {response.status}; halaman sumber menolak permintaan atau tautannya sudah tidak berlaku."
                 )
-            session.update(state="waiting", message="Halaman terbuka. Tekan Play di jendela browser untuk mencari video.")
+            if not candidates:
+                session.update(state="waiting", message="Halaman terbuka. Tekan Play di jendela browser untuk mencari video.")
             for _ in range(600):
-                if cancel.wait(0.5):
+                if cancel.is_set():
                     return
                 try:
                     if not context.pages:
                         break
+                    context.pages[0].wait_for_timeout(500)
                 except PlaywrightError:
                     break
             if not cancel.is_set() and not candidates:

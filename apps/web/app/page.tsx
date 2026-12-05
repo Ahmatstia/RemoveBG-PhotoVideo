@@ -5,7 +5,7 @@ import {
   LoaderCircle, LockKeyhole, Monitor, MousePointer2, Scissors,
   ShieldCheck, Sparkles, Terminal, Upload, WandSparkles, X,
 } from "lucide-react";
-import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ToolNavigation, type MediaTool } from "@/components/tool-navigation";
 import { TerminalProcessingView } from "@/components/terminal-processing-view";
 import { TranscriptWorkspace } from "@/components/transcript-workspace";
@@ -26,7 +26,7 @@ type VideoBatchResult = { filename: string; status: "completed" | "failed"; resu
 type Job = {
   id: string;
   kind: Feature;
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  state: "queued" | "running" | "partial" | "completed" | "failed" | "cancelled";
   progress: number;
   message: string;
   error?: string | null;
@@ -43,7 +43,7 @@ type Job = {
   } | null;
 };
 type MediaCapture = { id: string; state: string; message: string; candidates: { url: string; type: string; status: number }[] };
-const API = process.env.NODE_ENV === "development" ? "http://127.0.0.1:7860" : "";
+import { API, apiFetch, mutationToken } from "@/local-api";
 const MAX_VIDEO_BATCH = 10;
 const FEATURES: { id: Feature; label: string }[] = [
   { id: "video", label: "Hapus latar video" },
@@ -74,9 +74,11 @@ async function uploadMediaFile(file: File, kind: string, onProgress: (loaded: nu
   const form = new FormData();
   form.append("file", file);
   form.append("kind", kind);
+  const token = await mutationToken();
   return new Promise<Uploaded>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", API + "/api/uploads");
+    request.setRequestHeader("X-MyTools-Token", token);
     request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(event.loaded, event.total); };
     request.onload = () => {
       let body: { detail?: string } & Partial<Uploaded> = {};
@@ -90,6 +92,7 @@ async function uploadMediaFile(file: File, kind: string, onProgress: (loaded: nu
 }
 
 export default function Home() {
+  const replacementInput = useRef<HTMLInputElement>(null);
   const [feature, setFeature] = useState<Feature>("video");
   const [gpu, setGpu] = useState<string | null>(null);
   const [languages, setLanguages] = useState<string[]>(["Auto"]);
@@ -125,7 +128,7 @@ export default function Home() {
     if (FEATURES.some((item) => item.id === requestedTool)) setFeature(requestedTool!);
     const requestedJob = params.get("job");
     if (requestedJob) {
-      fetch(API + "/api/jobs/" + requestedJob, { cache: "no-store" }).then(responseJson).then((restored: Job) => {
+      apiFetch(API + "/api/jobs/" + requestedJob, { cache: "no-store" }).then(responseJson).then((restored: Job) => {
         if (FEATURES.some((item) => item.id === restored.kind)) {
           setFeature(restored.kind);
           setJob(restored);
@@ -133,17 +136,17 @@ export default function Home() {
         }
       }).catch(() => setError("Pekerjaan ini sudah tidak tersedia. Mungkin server lokal telah dimulai ulang."));
     }
-    fetch(API + "/api/health").then(responseJson).then((data) => { setGpu(data.gpu); setBackendReady(true); }).catch(() => setBackendReady(false));
-    fetch(API + "/api/languages").then(responseJson).then((data) => setLanguages(data.languages)).catch(() => {});
+    apiFetch(API + "/api/health").then(responseJson).then((data) => { setGpu(data.gpu); setBackendReady(true); }).catch(() => setBackendReady(false));
+    apiFetch(API + "/api/languages").then(responseJson).then((data) => setLanguages(data.languages)).catch(() => {});
   }, []);
 
   useEffect(() => {
-    if (!job || ["completed", "failed", "cancelled"].includes(job.state)) return;
+    if (!job || ["completed", "partial", "failed", "cancelled"].includes(job.state)) return;
     let active = true;
     let timer: number;
     const poll = async () => {
       try {
-        const response = await fetch(API + "/api/jobs/" + job.id, { cache: "no-store" });
+        const response = await apiFetch(API + "/api/jobs/" + job.id, { cache: "no-store" });
         if (response.status === 404) {
           if (active) setJob((current) => current?.id === job.id ? { ...current, state: "failed", error: "Pekerjaan tidak lagi tersedia di backend." } : current);
           return;
@@ -161,7 +164,7 @@ export default function Home() {
   }, [job?.id, job?.state]);
 
   useEffect(() => {
-    if (job?.kind === "transcription" && ["completed", "failed", "cancelled"].includes(job.state)) {
+    if (job?.kind === "transcription" && ["completed", "partial", "failed", "cancelled"].includes(job.state)) {
       setTranscriptionUpload((file) => file?.id ? { ...file, id: undefined } : file);
     }
   }, [job?.id, job?.kind, job?.state]);
@@ -192,7 +195,7 @@ export default function Home() {
     let active = true;
     const poll = async () => {
       try {
-        const current: MediaCapture = await responseJson(await fetch(API + "/api/media-captures/" + captureId, { cache: "no-store" }));
+        const current: MediaCapture = await responseJson(await apiFetch(API + "/api/media-captures/" + captureId, { cache: "no-store" }));
         if (active) setMediaCapture(current);
       } catch { }
     };
@@ -235,7 +238,10 @@ export default function Home() {
           completedBytes += file.size;
         }
         setVideoBatchUploads([...existing, ...added]);
-        if (addToVideoBatch && uploaded) setUploaded(null);
+        if (uploaded) {
+          if (!addToVideoBatch) discardUpload(uploaded.id);
+          setUploaded(null);
+        }
         setMode("Manusia"); setPoints([]); setName("");
       } catch (reason) {
         added.forEach((item) => discardUpload(item.id));
@@ -248,11 +254,12 @@ export default function Home() {
 
     const file = files[0];
     const kind = feature === "photo" ? "photo" : feature === "transcription" ? "transcription" : "video";
-    if (kind === "transcription" && transcriptionUpload?.id) discardUpload(transcriptionUpload.id);
-    setError(""); setJob(null); setPoints([]); setUploading(true); setUploadProgress(0);
+    setError(""); setJob(null); setUploading(true); setUploadProgress(0);
     try {
       const data = await uploadMediaFile(file, kind, (loaded, total) => setUploadProgress(loaded / total));
+      setPoints([]);
       if (feature === "transcription") {
+        if (transcriptionUpload?.id) discardUpload(transcriptionUpload.id);
         setTranscriptionUpload({
           id: data.id,
           filename: file.name,
@@ -262,12 +269,11 @@ export default function Home() {
         });
         setName(file.name.replace(/\.[^.]+$/, ""));
       } else {
+        if (uploaded) discardUpload(uploaded.id);
         setUploaded(data);
         setName(file.name.replace(/\.[^.]+$/, "-hasil"));
       }
     } catch (reason) {
-      if (feature === "transcription") setTranscriptionUpload(null);
-      else setUploaded(null);
       setError(reason instanceof Error ? reason.message : "Gagal mengunggah file.");
     } finally {
       setUploading(false);
@@ -277,7 +283,7 @@ export default function Home() {
   }
 
   function discardUpload(id: string) {
-    fetch(API + "/api/uploads/" + id, { method: "DELETE" }).catch(() => {});
+    apiFetch(API + "/api/uploads/" + id, { method: "DELETE" }).catch(() => {});
   }
 
   function removeBatchVideo(id: string) {
@@ -320,7 +326,7 @@ export default function Home() {
     setBusy(true);
     try {
       const form = new FormData(); form.append("payload", JSON.stringify(payload));
-      const created: Job = await responseJson(await fetch(API + "/api/jobs", { method: "POST", body: form }));
+      const created: Job = await responseJson(await apiFetch(API + "/api/jobs", { method: "POST", body: form }));
       setJob(created);
       if (feature === "video" && videoBatchUploads.length > 0) setVideoBatchUploads([]);
       if (uploaded && (feature === "video" || feature === "photo")) setUploaded(null);
@@ -332,26 +338,26 @@ export default function Home() {
   }
 
   async function cancelJob() {
-    if (job) await fetch(API + "/api/jobs/" + job.id + "/cancel", { method: "POST" }).catch(() => {});
+    if (job) await apiFetch(API + "/api/jobs/" + job.id + "/cancel", { method: "POST" }).catch(() => {});
   }
   async function openMediaCapture() {
     setError(""); setJob(null);
-    if (mediaCapture) fetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
+    if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     try {
       const form = new FormData(); form.append("url", downloadUrl);
-      const capture: MediaCapture = await responseJson(await fetch(API + "/api/media-captures", { method: "POST", body: form }));
+      const capture: MediaCapture = await responseJson(await apiFetch(API + "/api/media-captures", { method: "POST", body: form }));
       setMediaCapture(capture);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Gagal membuka browser deteksi.");
     }
   }
   function useCapturedMedia(url: string) {
-    if (mediaCapture) fetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
+    if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setDownloadUrl(url); setMediaCapture(null); setError("");
   }
   function chooseFeature(next: Feature) {
     if (busy || uploading) return;
-    if (mediaCapture) fetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
+    if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setMediaCapture(null);
     if (uploaded) discardUpload(uploaded.id);
     videoBatchUploads.forEach((item) => discardUpload(item.id));
@@ -362,7 +368,7 @@ export default function Home() {
 
   const currentFeature = FEATURES.find((item) => item.id === feature)!;
   const markTranscriptionFileSource = useCallback(() => setTranscriptionSource("file"), []);
-  const jobResult = job?.kind === feature && (job.state === "completed" || (job.state === "cancelled" && Boolean(job.result?.items?.length))) ? job.result : null;
+  const jobResult = job?.kind === feature && (job.state === "completed" || (["partial", "failed", "cancelled"].includes(job.state) && Boolean(job.result?.items?.length))) ? job.result : null;
   const currentJobActive = job?.kind === feature && (job.state === "queued" || job.state === "running");
   const files = jobResult?.files;
 
@@ -412,7 +418,8 @@ export default function Home() {
                     </div>
                     <div className="preview-caption">
                       <span>{uploaded.filename} · {uploaded.details.width} × {uploaded.details.height}{uploaded.details.duration ? " · " + formatTime(uploaded.details.duration) : " · Foto"}</span>
-                      <button type="button" className="text-button" onClick={() => { discardUpload(uploaded.id); setUploaded(null); }}>Ganti file</button>
+                      <button type="button" className="text-button" disabled={busy || uploading || currentJobActive} onClick={() => replacementInput.current?.click()}>Ganti file</button>
+                      <input hidden type="file" ref={replacementInput} accept={feature === "photo" ? ".png,.jpg,.jpeg,.webp" : ".mp4,.mov,.mkv,.avi,.webm"} onChange={uploadFile} />
                     </div>
                     {feature === "video" && <label className="secondary-button video-batch-add"><Upload size={14} />Tambahkan video ke batch<input type="file" accept=".mp4,.mov,.mkv,.avi,.webm" multiple disabled={uploading || busy || currentJobActive} onChange={(event) => uploadFile(event, true)} /></label>}
                   </div> : <label className="upload-box">
@@ -448,9 +455,9 @@ export default function Home() {
               </>}
 
               {feature === "download" && <>
-                <div className="field"><label className="field-label" htmlFor="platform">Platform</label><select id="platform" className="control select-control" value={platform} onChange={(event) => { if (mediaCapture) fetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); setPlatform(event.target.value); }}>{["YouTube", "Instagram", "TikTok", "Twitter/X", "Link umum"].map((item) => <option key={item}>{item}</option>)}</select></div>
+                <div className="field"><label className="field-label" htmlFor="platform">Platform</label><select id="platform" className="control select-control" value={platform} onChange={(event) => { if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); setPlatform(event.target.value); }}>{["YouTube", "Instagram", "TikTok", "Twitter/X", "Link umum"].map((item) => <option key={item}>{item}</option>)}</select></div>
                 <div className="field"><label className="field-label" htmlFor="download-url">Tautan video atau posting foto</label><input id="download-url" className="control" type="url" value={downloadUrl} onChange={(event) => setDownloadUrl(event.target.value)} placeholder={platform === "Instagram" ? "Tempel tautan posting atau reel Instagram" : platform === "TikTok" ? "Tempel tautan video atau foto TikTok" : platform === "Link umum" ? "Tempel tautan halaman video atau file video langsung" : "Tempel tautan video"} /><p className="field-hint">{platform === "Instagram" ? "Posting foto dan carousel ditampilkan per foto; tautan reel/video tetap diunduh sebagai video." : platform === "TikTok" ? "Posting foto ditampilkan per foto. Video memakai TikWM tanpa login, lalu diubah ke H.264 MP4 agar kompatibel di Windows. URL publik video dikirim ke TikWM." : platform === "Link umum" ? "Mencoba halaman video dan tautan file langsung dari website publik. Website dengan DRM, login wajib, atau proteksi khusus mungkin tidak dapat diunduh." : "Tempel tautan video publik dari platform yang dipilih."}</p>
-                  {platform === "Link umum" && <><button type="button" className="secondary-button" onClick={openMediaCapture} disabled={!downloadUrl.trim()}><ExternalLink size={15} />Buka halaman & deteksi video</button>{mediaCapture && <div className="capture-panel" aria-live="polite"><p className="field-hint">{mediaCapture.message}</p>{!(["failed", "cancelled"].includes(mediaCapture.state)) && <button type="button" className="text-button" onClick={() => { fetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); }}>Tutup browser</button>}{mediaCapture.candidates.map((candidate, index) => <div className="capture-candidate" key={candidate.url}><span>{candidate.type || "Sumber media"} · {index + 1}</span><button type="button" className="text-button" onClick={() => useCapturedMedia(candidate.url)}>Gunakan sumber ini</button><code>{candidate.url}</code></div>)}</div>}</>}
+                  {platform === "Link umum" && <><button type="button" className="secondary-button" onClick={openMediaCapture} disabled={!downloadUrl.trim()}><ExternalLink size={15} />Buka halaman & deteksi video</button>{mediaCapture && <div className="capture-panel" aria-live="polite"><p className="field-hint">{mediaCapture.message}</p>{!(["failed", "cancelled"].includes(mediaCapture.state)) && <button type="button" className="text-button" onClick={() => { apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); }}>Tutup browser</button>}{mediaCapture.candidates.map((candidate, index) => <div className="capture-candidate" key={candidate.url}><span>{candidate.type || "Sumber media"} · {index + 1}</span><button type="button" className="text-button" onClick={() => useCapturedMedia(candidate.url)}>Gunakan sumber ini</button><code>{candidate.url}</code></div>)}</div>}</>}
                 </div>
                 {platform !== "TikTok" && <div className="field"><label className="field-label">Kualitas</label><div className="choice-row">{["Terbaik", "1080p", "720p"].map((value) => <label className="choice" key={value}><input type="radio" checked={downloadQuality === value} onChange={() => setDownloadQuality(value)} />{value}</label>)}</div></div>}
                 <div className="field"><label className="field-label" htmlFor="download-name">Nama file (opsional)</label><input id="download-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari judul video" /></div>
@@ -463,7 +470,7 @@ export default function Home() {
                 {currentJobActive && <button className="danger-button" type="button" onClick={cancelJob} aria-label="Batalkan proses"><X size={16} /></button>}
               </div>
               {error && job?.state !== "failed" && <div className="error-box" role="alert">{error}</div>}
-              {showResult && jobResult && <div className="success-box"><Check size={14} style={{ verticalAlign: "-3px", marginRight: 5 }} />{job?.state === "cancelled" ? "Dibatalkan · hasil sebagian" : "Selesai"}{jobResult.items ? ` · ${jobResult.items.filter((item) => item.status === "completed").length}/${jobResult.items.length} video berhasil` : jobResult.title ? " · " + jobResult.title : ""}{jobResult.words ? " · " + jobResult.words + " kata" : ""}{jobResult.images ? " · " + jobResult.images + " foto" : ""}</div>}
+              {showResult && jobResult && <div className="success-box"><Check size={14} style={{ verticalAlign: "-3px", marginRight: 5 }} />{job?.state === "cancelled" ? "Dibatalkan · hasil sebagian" : job?.state === "failed" ? "Gagal" : job?.state === "partial" ? "Sebagian selesai" : "Selesai"}{jobResult.items ? ` · ${jobResult.items.filter((item) => item.status === "completed").length}/${jobResult.items.length} video berhasil` : jobResult.title ? " · " + jobResult.title : ""}{jobResult.words ? " · " + jobResult.words + " kata" : ""}{jobResult.images ? " · " + jobResult.images + " foto" : ""}</div>}
               {showResult && jobResult?.notice && <p className="field-hint">{jobResult.notice}</p>}
               <div className="privacy-note"><ShieldCheck size={15} />Hasil dan riwayat disimpan sementara di cache lokal maksimal 7 hari. Simpan salinan file hanya dengan menekan tombol unduh.</div>
             </div>
@@ -473,7 +480,7 @@ export default function Home() {
                 <h3>Pratinjau &amp; hasil</h3>
                 <span className="result-meta">
                   {jobResult && showResult
-                    ? "Siap disimpan"
+                    ? (job?.state === "failed" ? "Rincian kegagalan" : "Siap disimpan")
                     : uploading
                     ? "Menyiapkan pratinjau media"
                     : feature === "download" && mediaCapture
@@ -497,7 +504,7 @@ export default function Home() {
                   job={job}
                   busy={busy}
                   featureTitle={currentFeature.label}
-                  hasPartialResult={job?.state === "cancelled" && Boolean(job.result?.items?.length)}
+                  hasPartialResult={Boolean(job?.result?.items?.length)}
                   onViewResult={() => setShowResult(true)}
                   onCancel={cancelJob}
                 />
@@ -514,7 +521,7 @@ export default function Home() {
                   <div className="result-nav-bar">
                     <div className="result-status-pill">
                       <Check size={14} strokeWidth={3} />
-                      <span>{job?.state === "cancelled" ? "Hasil sebagian tersedia" : "Hasil siap ditampilkan"}</span>
+                      <span>{job?.state === "failed" ? "Rincian kegagalan" : job?.state !== "completed" ? "Hasil sebagian tersedia" : "Hasil siap ditampilkan"}</span>
                     </div>
                     <button
                       type="button"

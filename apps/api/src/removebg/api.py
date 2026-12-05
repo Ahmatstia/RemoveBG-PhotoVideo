@@ -1,7 +1,11 @@
 import json
 import logging
 import os
+import re
+import secrets
 import shutil
+import socket
+import stat
 import threading
 import time
 import uuid
@@ -10,15 +14,16 @@ from pathlib import Path
 
 import torch
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Request, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from removebg.application.service import run_photo, run_video, safe_name
+from removebg.infrastructure import shopee_session
 from removebg.application.shopee_scraping import run_shopee_scrape
 from removebg.application.transcription import run_file_transcription, run_youtube_transcription
 from removebg.application.youtube_download import run_instagram_photo_download, run_tiktok_photo_download, run_tiktok_video_download, run_video_download
-from removebg.config import OUTPUTS, ROOT, prepare_dirs
+from removebg.config import OUTPUTS, PORT, ROOT, prepare_dirs
 from removebg.domain import Cancelled
 from removebg.infrastructure.media import inspect_video, read_photo
 from removebg.infrastructure.browser_capture import run_browser_capture
@@ -36,6 +41,8 @@ UPLOAD_TYPES = {
 }
 jobs = {}
 uploads = {}
+writing_uploads = set()
+next_upload_sweep = 0.0
 media_captures = {}
 state_lock = threading.Lock()
 work_lock = threading.Lock()
@@ -43,11 +50,35 @@ JOB_STORE = OUTPUTS.parent / "jobs.json"
 JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60
 app = FastAPI(title="RemoveBG Local API", docs_url=None, redoc_url=None)
 app.include_router(decision_support_router)
+SESSION_TOKEN = secrets.token_urlsafe(32)
+DEV_ORIGINS = {"http://127.0.0.1:3000", "http://localhost:3000"}
+
+
+@app.middleware("http")
+async def protect_local_api(request: Request, call_next):
+    host = request.headers.get("host", "").lower()
+    if not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", host):
+        return JSONResponse({"detail": "Host lokal tidak valid."}, status_code=403)
+    origin = request.headers.get("origin")
+    if origin and origin not in DEV_ORIGINS and origin != f"{request.url.scheme}://{host}":
+        return JSONResponse({"detail": "Asal permintaan tidak diizinkan."}, status_code=403)
+    if request.url.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        token = request.headers.get("x-mytools-token", "").encode()
+        if not secrets.compare_digest(token, SESSION_TOKEN.encode()):
+            return JSONResponse({"detail": "Token sesi lokal tidak valid."}, status_code=403)
+    return await call_next(request)
+
+
+@app.get("/api/session-token")
+def session_token():
+    return JSONResponse({"token": SESSION_TOKEN}, headers={"Cache-Control": "no-store"})
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:3000", "http://localhost:3000"],
+    allow_origins=sorted(DEV_ORIGINS),
     allow_methods=["*"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-MyTools-Token"],
 )
 
 
@@ -60,8 +91,7 @@ def public_job(job):
     return result
 
 
-def save_jobs_locked():
-    JOB_STORE.parent.mkdir(parents=True, exist_ok=True)
+def save_jobs_locked(*, required=False):
     snapshot = []
     for job in jobs.values():
         snapshot.append({
@@ -74,11 +104,13 @@ def save_jobs_locked():
         }, "corrections": job.get("corrections")})
     temporary = JOB_STORE.with_suffix(".tmp")
     try:
+        JOB_STORE.parent.mkdir(parents=True, exist_ok=True)
         temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
         temporary.replace(JOB_STORE)
     except OSError:
         logger.exception("Unable to persist job history")
-        temporary.unlink(missing_ok=True)
+        if required:
+            raise
 
 
 def remove_job_files(job):
@@ -163,7 +195,7 @@ def append_job_log(job, message, progress):
     return False
 
 
-def save_upload(upload_id, kind, path):
+def save_upload(upload_id, kind, path, filename):
     try:
         if kind == "video":
             info, image = inspect_video(path)
@@ -181,9 +213,9 @@ def save_upload(upload_id, kind, path):
 
         preview = Image.fromarray(image)
         preview.thumbnail((900, 900), Image.Resampling.LANCZOS)
-        preview_path = UPLOAD_DIR / f"{upload_id}.webp"
+        preview_path = UPLOAD_DIR / f"{upload_id}.preview.webp"
         preview.save(preview_path, "WEBP", quality=84, method=4)
-        uploads[upload_id] = {"kind": kind, "path": path, "preview": preview_path, "details": details}
+        uploads[upload_id] = {"kind": kind, "path": path, "filename": filename, "preview": preview_path, "details": details}
         return details
     except BaseException:
         path.unlink(missing_ok=True)
@@ -215,6 +247,8 @@ async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     path = UPLOAD_DIR / f"{upload_id}{suffix}"
     total = 0
+    with state_lock:
+        writing_uploads.add(upload_id)
     try:
         with path.open("wb") as target:
             while chunk := await file.read(1024 * 1024):
@@ -226,7 +260,7 @@ async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
             details = {"size": total}
             uploads[upload_id] = {"kind": kind, "path": path, "preview": None, "filename": file.filename, "details": details}
         else:
-            details = save_upload(upload_id, kind, path)
+            details = save_upload(upload_id, kind, path, Path(file.filename).name)
         return {"id": upload_id, "kind": kind, "filename": file.filename, "details": details,
                 "preview_url": f"/api/uploads/{upload_id}/preview" if kind != "transcription" else None}
     except HTTPException:
@@ -236,24 +270,63 @@ async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
         path.unlink(missing_ok=True)
         raise HTTPException(400, str(error)) from error
     finally:
+        with state_lock:
+            writing_uploads.discard(upload_id)
         await file.close()
 
 
 @app.get("/api/uploads/{upload_id}/preview")
 def upload_preview(upload_id: str):
     item = uploads.get(upload_id)
-    if not item or not item["preview"].is_file():
+    if not item or not item.get("preview") or not item["preview"].is_file():
         raise HTTPException(404, "Pratinjau sudah tidak tersedia.")
     return FileResponse(item["preview"], media_type="image/webp")
 
 
-@app.delete("/api/uploads/{upload_id}")
-def delete_upload(upload_id: str):
-    item = uploads.pop(upload_id, None)
+def release_upload(upload_id, *, worker=False):
+    with state_lock:
+        item = uploads.get(upload_id)
+        if item and item.get("in_use") and not worker:
+            raise HTTPException(409, "File sedang digunakan oleh pekerjaan.")
+        uploads.pop(upload_id, None)
     if item:
         item["path"].unlink(missing_ok=True)
         if item.get("preview"):
             item["preview"].unlink(missing_ok=True)
+
+
+def expire_uploads(*, startup=False):
+    global next_upload_sweep
+    with state_lock:
+        now = time.time()
+        if not startup and now < next_upload_sweep:
+            return
+        next_upload_sweep = now + 3600
+        if not UPLOAD_DIR.is_dir():
+            return
+        if any(getattr(folder.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+               or folder.is_symlink() for folder in (UPLOAD_DIR, UPLOAD_DIR.parent, UPLOAD_DIR.parent.parent)):
+            return
+        cutoff = now - 24 * 3600
+        extensions = set.union(*UPLOAD_TYPES.values()) | {".webp"}
+        for path in UPLOAD_DIR.iterdir():
+            uid = path.name.removesuffix(".preview.webp") if path.name.endswith(".preview.webp") else path.stem
+            if (uid in writing_uploads or uploads.get(uid, {}).get("in_use")
+                    or not re.fullmatch("[a-f0-9]{32}", uid) or path.suffix not in extensions):
+                continue
+            try:
+                unclaimed_at_restart = startup and uid not in uploads
+                if (not path.is_symlink() and path.is_file()
+                        and (unclaimed_at_restart or path.stat().st_mtime < cutoff)):
+                    path.unlink()
+                    uploads.pop(uid, None)
+            except OSError:
+                logger.warning("Staged upload cleanup deferred")
+
+
+@app.delete("/api/uploads/{upload_id}")
+def delete_upload(upload_id: str):
+    release_upload(upload_id)
     return {"ok": True}
 
 
@@ -286,6 +359,7 @@ def run_job(job, payload):
                 append_job_log(job, "Worker mulai menjalankan pekerjaan.", job["progress"])
                 save_jobs_locked()
             kind = payload["kind"]
+            final_state, final_message = "completed", "Selesai."
             video_items = []
             if kind == "video" and payload.get("upload_ids"):
                 for upload_id in payload["upload_ids"]:
@@ -337,8 +411,12 @@ def run_job(job, payload):
                             batch_results.append({"filename": filename, "status": "failed", "error": str(error)})
                             item_progress(1, f"Gagal: {error}")
                         finally:
-                            delete_upload(upload_id)
+                            release_upload(upload_id, worker=True)
                     metadata = {"items": batch_results}
+                    succeeded = sum(item["status"] == "completed" for item in batch_results)
+                    if succeeded < count:
+                        final_state = "partial" if succeeded else "failed"
+                        final_message = f"{succeeded}/{count} video berhasil diproses."
                 else:
                     progress(0.02, "Memuat model dan memproses video…")
                     result, preview, report = run_video(
@@ -467,11 +545,13 @@ def run_job(job, payload):
                 raise ValueError("Jenis pekerjaan tidak dikenal.")
             with state_lock:
                 job["result"] = {**metadata, "files": files}
-                job["state"] = "completed"
+                job["state"] = final_state
+                if final_state == "failed":
+                    job["error"] = final_message
                 job["progress"] = 1
-                job["message"] = "Selesai."
+                job["message"] = final_message
                 job["finished_at"] = time.time()
-                append_job_log(job, "Pekerjaan selesai.", 1)
+                append_job_log(job, final_message, 1)
                 save_jobs_locked()
         finally:
             work_lock.release()
@@ -492,16 +572,15 @@ def run_job(job, payload):
             append_job_log(job, f"Gagal: {error}", job.get("progress", 0))
             save_jobs_locked()
     finally:
-        raw_upload_ids = payload.get("upload_ids", [])
-        upload_ids = raw_upload_ids if isinstance(raw_upload_ids, list) else []
-        if payload.get("upload_id"):
-            upload_ids.append(payload["upload_id"])
-        for upload_id in dict.fromkeys(map(str, upload_ids)):
-            item = uploads.pop(upload_id, None)
-            if item:
-                item["path"].unlink(missing_ok=True)
-                if item.get("preview"):
-                    item["preview"].unlink(missing_ok=True)
+        for uid in job.get("upload_ids", []):
+            release_upload(uid, worker=True)
+
+
+@app.delete("/api/shopee/session")
+def forget_shopee_session():
+    with state_lock:
+        shopee_session.COOKIES_FILE.unlink(missing_ok=True)
+    return {"ok": True}
 
 
 @app.post("/api/jobs")
@@ -510,6 +589,8 @@ def create_job(payload: str = Form(...)):
         data = json.loads(payload)
     except json.JSONDecodeError as error:
         raise HTTPException(400, "Data pekerjaan tidak valid.") from error
+    if not isinstance(data, dict):
+        raise HTTPException(400, "Data pekerjaan harus berupa objek.")
     kind = data.get("kind")
     if kind not in {"video", "photo", "transcription", "download", "scraping"}:
         raise HTTPException(400, "Jenis pekerjaan tidak dikenal.")
@@ -560,6 +641,26 @@ def create_job(payload: str = Form(...)):
         ],
     }
     with state_lock:
+        if kind == "scraping" and data.get("use_saved_cookie") is True:
+            if data.get("cookie", "").strip():
+                shopee_session.save_cookie_string(data["cookie"])
+            else:
+                data["cookie"] = shopee_session.get_saved_cookie_string()
+        ids = list(data.get("upload_ids", []))
+        if data.get("upload_id"):
+            ids.append(data["upload_id"])
+        if any(not isinstance(uid, str) or uid not in uploads or uploads[uid]["kind"] != kind for uid in ids):
+            raise HTTPException(404, "File sumber tidak tersedia.")
+        if kind == "video" and data.get("export") in {"mp4_green", "mp4_black"}:
+            for uid in ids:
+                details = uploads[uid]["details"]
+                if details["width"] % 2 or details["height"] % 2:
+                    raise HTTPException(400, "MP4 membutuhkan dimensi genap. Pilih MOV atau MKV untuk file ini.")
+        if any(uploads[uid].get("in_use") for uid in ids):
+            raise HTTPException(409, "File sedang digunakan oleh pekerjaan lain.")
+        for uid in ids:
+            uploads[uid]["in_use"] = True
+        job["upload_ids"] = ids
         jobs[job_id] = job
         save_jobs_locked()
     threading.Thread(target=run_job, args=(job, data), daemon=True).start()
@@ -568,6 +669,7 @@ def create_job(payload: str = Form(...)):
 
 @app.get("/api/jobs")
 def list_jobs():
+    expire_uploads()
     with state_lock:
         now = time.time()
         expired = [
@@ -655,8 +757,13 @@ def save_transcript_corrections(job_id: str, payload: dict):
             raise HTTPException(400, "Daftar koreksi tidak sesuai dengan jumlah kalimat transkrip.")
         if any(len(text) > 20_000 for text in texts) or sum(map(len, texts)) > 2_000_000:
             raise HTTPException(413, "Ukuran koreksi transkrip terlalu besar.")
+        previous = job.get("corrections")
         job["corrections"] = texts
-        save_jobs_locked()
+        try:
+            save_jobs_locked(required=True)
+        except OSError as error:
+            job["corrections"] = previous
+            raise HTTPException(507, "Koreksi belum tersimpan. Periksa ruang dan izin disk.") from error
     return {"ok": True}
 
 
@@ -725,14 +832,20 @@ if WEB_OUT.is_dir():
 
 
 def main():
-    prepare_dirs()
-    restore_jobs()
-    log_path = ROOT / "data" / "app.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, filename=log_path, encoding="utf-8")
-    if os.environ.get("MYTOOLS_OPEN_BROWSER") != "0":
-        threading.Timer(1.5, lambda: webbrowser.open("http://127.0.0.1:7860")).start()
-    uvicorn.run(app, host="127.0.0.1", port=7860, log_level="warning")
+    port = PORT
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        listener.bind(("127.0.0.1", port))
+        prepare_dirs()
+        restore_jobs()
+        expire_uploads(startup=True)
+        log_path = ROOT / "data" / "app.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(level=logging.INFO, filename=log_path, encoding="utf-8")
+        if os.environ.get("MYTOOLS_OPEN_BROWSER") != "0":
+            threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+        uvicorn.Server(uvicorn.Config(app, log_level="warning")).run(sockets=[listener])
 
 
 if __name__ == "__main__":

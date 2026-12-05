@@ -43,7 +43,7 @@ type ScrapingJob = {
   } | null;
 };
 
-const API = process.env.NODE_ENV === "development" ? "http://127.0.0.1:7860" : "";
+import { API, apiFetch } from "@/local-api";
 
 async function responseJson(response: Response) {
   const body = await response.json().catch(() => ({}));
@@ -68,6 +68,7 @@ export default function ScrapingPage() {
   const [useBrowser, setUseBrowser] = useState(false);
   const [cookie, setCookie] = useState("");
   const [name, setName] = useState("");
+  const [useSavedCookie, setUseSavedCookie] = useState(false);
   const [showCookieGuide, setShowCookieGuide] = useState(false);
 
   // Job states
@@ -77,7 +78,7 @@ export default function ScrapingPage() {
   const [showResult, setShowResult] = useState(false);
 
   useEffect(() => {
-    fetch(API + "/api/health")
+    apiFetch(API + "/api/health")
       .then(responseJson)
       .then((data) => {
         setGpu(data.gpu);
@@ -85,13 +86,12 @@ export default function ScrapingPage() {
       })
       .catch(() => setBackendReady(false));
 
-    // Load saved cookie from localStorage
-    const savedCookie = localStorage.getItem("shopee_cookie");
-    if (savedCookie) setCookie(savedCookie);
+    // Remove plaintext written by earlier versions. Credentials now stay in memory by default.
+    localStorage.removeItem("shopee_cookie");
 
     const requestedJob = new URLSearchParams(window.location.search).get("job");
     if (requestedJob) {
-      fetch(API + "/api/jobs/" + requestedJob, { cache: "no-store" }).then(responseJson).then((restored: ScrapingJob) => {
+      apiFetch(API + "/api/jobs/" + requestedJob, { cache: "no-store" }).then(responseJson).then((restored: ScrapingJob) => {
         if (restored.kind === "scraping") {
           setJob(restored);
           setShowResult(false);
@@ -106,7 +106,7 @@ export default function ScrapingPage() {
     let timer: number;
     const poll = async () => {
       try {
-        const response = await fetch(API + "/api/jobs/" + job.id, { cache: "no-store" });
+        const response = await apiFetch(API + "/api/jobs/" + job.id, { cache: "no-store" });
         if (response.status === 404) {
           if (active) setJob((current) => current?.id === job.id ? { ...current, state: "failed", error: "Pekerjaan tidak lagi tersedia di backend." } : current);
           return;
@@ -123,9 +123,13 @@ export default function ScrapingPage() {
     return () => { active = false; window.clearTimeout(timer); };
   }, [job?.id, job?.state]);
 
-  function handleCookieChange(val: string) {
-    setCookie(val);
-    localStorage.setItem("shopee_cookie", val);
+  async function forgetSession() {
+    setError("");
+    try {
+      await responseJson(await apiFetch(API + "/api/shopee/session", {method: "DELETE"}));
+      localStorage.removeItem("shopee_cookie");
+      setCookie(""); setUseSavedCookie(false);
+    } catch { setError("Sesi tersimpan belum berhasil dihapus."); }
   }
 
   async function startScraping(event: FormEvent) {
@@ -149,6 +153,7 @@ export default function ScrapingPage() {
       comment_only: commentOnly,
       use_browser: useBrowser,
       cookie: cookie.trim(),
+      use_saved_cookie: useSavedCookie,
       name: name.trim(),
     };
 
@@ -156,7 +161,7 @@ export default function ScrapingPage() {
       const form = new FormData();
       form.append("payload", JSON.stringify(payload));
       const created: ScrapingJob = await responseJson(
-        await fetch(API + "/api/jobs", { method: "POST", body: form })
+        await apiFetch(API + "/api/jobs", { method: "POST", body: form })
       );
       setJob(created);
     } catch (reason) {
@@ -168,7 +173,7 @@ export default function ScrapingPage() {
 
   async function cancelJob() {
     if (job) {
-      await fetch(API + "/api/jobs/" + job.id + "/cancel", { method: "POST" }).catch(() => {});
+      await apiFetch(API + "/api/jobs/" + job.id + "/cancel", { method: "POST" }).catch(() => {});
     }
   }
 
@@ -195,6 +200,7 @@ export default function ScrapingPage() {
         </div>
       </header>
 
+      <div className="mobile-nav"><ToolNavigation activeTool="scraping" /></div>
       <div className="workspace">
         <aside className="sidebar">
           <ToolNavigation activeTool="scraping" />
@@ -327,7 +333,7 @@ export default function ScrapingPage() {
               <div className="field">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <label className="field-label" htmlFor="shopee-cookie">
-                    Cookie Sesi Shopee (Wajib untuk Akun / Anti-Bot)
+                    Cookie sesi Shopee (opsional)
                   </label>
                   <button
                     type="button"
@@ -345,7 +351,7 @@ export default function ScrapingPage() {
                     1. Buka <code>shopee.co.id</code> di Chrome / Edge Anda tempat Anda sudah login akun Shopee.<br />
                     2. Buka link produk ini, tekan <b>F12</b> ➔ Masuk tab <b>Network</b> ➔ Refresh halaman.<br />
                     3. Klik salah satu request (misal ke <code>shopee.co.id</code>) ➔ Di panel kanan cari <b>Request Headers</b> ➔ Salin nilai <b>Cookie</b> dan tempel ke bawah ini.<br />
-                    <span style={{ color: "#0d9488" }}><i>* Cookie akan tersimpan otomatis di browser ini sehingga Anda cukup menempelkannya sekali saja.</i></span>
+                    <span style={{ color: "#0d9488" }}><i>Cookie dipakai untuk pekerjaan ini kecuali Anda memilih penyimpanan lokal.</i></span>
                   </div>
                 )}
                 <input
@@ -353,18 +359,12 @@ export default function ScrapingPage() {
                   className="control"
                   type="password"
                   value={cookie}
-                  onChange={(e) => handleCookieChange(e.target.value)}
+                  onChange={(e) => setCookie(e.target.value)}
                   placeholder="Tempel string Cookie di sini (SPC_EC=...; SPC_F=...; _sapid=...)"
                 />
-                <p className="field-hint">
-                  {cookie ? (
-                    <span style={{ color: "var(--accent-dark)", fontWeight: 500 }}>
-                      ✓ Cookie sesi Shopee tersimpan secara lokal.
-                    </span>
-                  ) : (
-                    "Shopee memblokir akses tamu tanpa login (Error 90309999). Tempel cookie akun Shopee Anda untuk hasil 100% akurat."
-                  )}
-                </p>
+                <label><input type="checkbox" checked={useSavedCookie} onChange={(event) => setUseSavedCookie(event.target.checked)} /> Simpan atau gunakan cookie tersimpan di PC ini</label>
+                <p className="field-hint">Jika dipilih, cookie disimpan dalam file lokal. Kosongkan kolom untuk memakai sesi yang pernah disimpan.</p>
+                <button type="button" className="text-button" disabled={busy} onClick={forgetSession}>Lupakan sesi tersimpan</button>
               </div>
 
               <div className="field">
@@ -528,7 +528,7 @@ export default function ScrapingPage() {
                         Ingin menganalisis ulasan ini?
                       </strong>
                       <span style={{ fontSize: 11.5, color: "#c2410c" }}>
-                        Unggah file CSV ini ke modul Analisis &amp; Perbandingan untuk melihat aspek kepuasan pembeli (IndoBERT).
+                        Isi kategori, merek, dan model di Analisis &amp; Perbandingan, lalu unggah CSV ini untuk melihat rating dan ulasannya.
                       </span>
                     </div>
                     <a

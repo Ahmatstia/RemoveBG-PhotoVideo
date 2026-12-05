@@ -12,8 +12,12 @@ def list_categories():
     return [dict(row) for row in rows]
 
 
-def list_products(category, search):
-    query = """SELECT p.id, p.category_key, p.brand, p.model, p.variant, p.specs_json,
+def list_products(category, search, limit=50, offset=0):
+    query = """SELECT COUNT(*) OVER() AS total, p.id, p.category_key, p.brand, p.model, p.variant, p.specs_json,
+        (SELECT json_group_object(attribute_key, value) FROM (
+            SELECT attribute_key, value, ROW_NUMBER() OVER (
+                PARTITION BY attribute_key ORDER BY observed_at DESC, id DESC) pos
+            FROM product_spec_observations WHERE product_id=p.id) WHERE pos=1) observed_specs,
         COUNT(DISTINCT r.id) review_count, AVG(r.rating) average_rating,
         (SELECT price FROM price_observations po WHERE po.product_id=p.id ORDER BY observed_at DESC, id DESC LIMIT 1) latest_price,
         (SELECT currency FROM price_observations po WHERE po.product_id=p.id ORDER BY observed_at DESC, id DESC LIMIT 1) currency,
@@ -24,16 +28,17 @@ def list_products(category, search):
         query += " AND (p.brand LIKE ? OR p.model LIKE ? OR p.variant LIKE ?)"
         term = f"%{search.strip()}%"
         args += [term, term, term]
-    query += " GROUP BY p.id ORDER BY p.brand, p.model LIMIT 300"
+    query += " GROUP BY p.id ORDER BY p.brand, p.model, p.id LIMIT ? OFFSET ?"
     with database() as db:
-        found = db.execute(query, args).fetchall()
+        found = db.execute(query, [*args, limit + 1, offset]).fetchall()
     result = []
-    for row in found:
+    for row in found[:limit]:
         item = dict(row)
-        item["specs"] = json.loads(item.pop("specs_json"))
+        del item["total"]
+        item["specs"] = {**json.loads(item.pop("specs_json")), **json.loads(item.pop("observed_specs"))}
         item["average_rating"] = round(item["average_rating"], 2) if item["average_rating"] is not None else None
         result.append(item)
-    return result
+    return {"products": result, "total": found[0]["total"] if found else 0, "has_more": len(found) > limit}
 
 
 def product_detail(product_id):
@@ -44,13 +49,15 @@ def product_detail(product_id):
         product = dict(row)
         product["specs"] = json.loads(product.pop("specs_json"))
         product["prices"] = [dict(item) for item in db.execute(
-            "SELECT source_name, source_url, price, currency, observed_at FROM price_observations WHERE product_id=? ORDER BY observed_at DESC LIMIT 30",
+            "SELECT source_name, source_url, price, currency, observed_at FROM price_observations WHERE product_id=? ORDER BY observed_at DESC, id DESC LIMIT 30",
             (product_id,),
         )]
         product["specification_sources"] = [dict(item) for item in db.execute(
-            "SELECT attribute_key, value, source_name, source_url, observed_at FROM product_spec_observations WHERE product_id=? ORDER BY observed_at DESC",
+            "SELECT attribute_key, value, source_name, source_url, observed_at FROM product_spec_observations WHERE product_id=? ORDER BY observed_at DESC, id DESC",
             (product_id,),
         )]
+        for observation in reversed(product["specification_sources"]):
+            product["specs"][observation["attribute_key"]] = observation["value"]
         product["reviews"] = [dict(item) for item in db.execute(
             "SELECT id, source_name, source_url, text, rating, review_date, imported_at FROM reviews WHERE product_id=? ORDER BY review_date DESC, id DESC LIMIT 100",
             (product_id,),
@@ -66,73 +73,86 @@ def product_detail(product_id):
     return product
 
 
-def existing_fingerprints(rows):
-    keys = {(row["category"], row["brand"], row["model"], row["variant"]) for row in rows if row["fingerprint"]}
-    if not keys:
-        return set()
-    result = set()
+def process_import(rows, source_name, batch_id, imported_at, *, preview):
+    """Run identical classification for preview and commit in a single transaction."""
+    accepted = duplicates = rejected = products_added = reviews_added = prices_added = 0
+    details, products_seen = [], set()
     with database() as db:
-        for key in keys:
-            product = db.execute("""SELECT id FROM products WHERE category_key=? AND brand=? COLLATE NOCASE
-                AND model=? COLLATE NOCASE AND variant=? COLLATE NOCASE""", key).fetchone()
-            if product:
-                fingerprints = db.execute("SELECT fingerprint FROM reviews WHERE product_id=?", (product["id"],)).fetchall()
-                result.update((tuple(part.casefold() if isinstance(part, str) else part for part in key), item["fingerprint"])
-                              for item in fingerprints)
-    return result
-
-
-def import_rows(rows, row_status, batch_id, source_name, imported_at):
-    products_added = reviews_added = prices_added = 0
-    with database() as db:
-        try:
-            for row in rows:
-                if row_status.get(row["line"]) != "valid":
-                    continue
-                db.execute("INSERT OR IGNORE INTO categories(key, name, aspects_json) VALUES (?, ?, ?)",
+        db.execute("BEGIN IMMEDIATE")
+        for row in rows:
+            reason = "; ".join(row["problems"])
+            if reason:
+                status = "rejected"
+                rejected += 1
+            else:
+                product_key = (row["category"], row["brand"], row["model"], row["variant"])
+                db.execute("INSERT OR IGNORE INTO categories(key,name,aspects_json) VALUES (?,?,?)",
                            (row["category"], row["category"].replace("_", " ").title(),
                             json.dumps(ASPECTS if row["category"] == "tws" else {})))
-                before = db.total_changes
-                db.execute("""INSERT OR IGNORE INTO products(category_key, brand, model, variant, specs_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)""", (row["category"], row["brand"], row["model"], row["variant"], json.dumps(row["specs"]), imported_at))
-                product = db.execute("""SELECT id, specs_json FROM products WHERE category_key=? AND brand=? COLLATE NOCASE
-                    AND model=? COLLATE NOCASE AND variant=? COLLATE NOCASE""",
-                    (row["category"], row["brand"], row["model"], row["variant"])).fetchone()
-                if db.total_changes > before:
-                    products_added += 1
-                specs = json.loads(product["specs_json"])
-                specs.update(row["specs"])
-                db.execute("UPDATE products SET specs_json=? WHERE id=?", (json.dumps(specs, ensure_ascii=False), product["id"]))
-                for attribute_key, value in row["specs"].items():
-                    db.execute("""INSERT INTO product_spec_observations
-                        (product_id, attribute_key, value, source_name, source_url, observed_at)
-                        VALUES (?, ?, ?, ?, ?, ?)""", (product["id"], attribute_key, value,
-                        row["source_name"], row["source_url"], row["observed_at"]))
+                new_product = db.execute("""INSERT OR IGNORE INTO products
+                    (category_key,brand,model,variant,specs_json,created_at) VALUES (?,?,?,?,?,?)""",
+                    (*product_key, "{}", imported_at)).rowcount
+                products_added += new_product
+                pid = db.execute("""SELECT id FROM products WHERE category_key=? AND brand=? COLLATE NOCASE
+                    AND model=? COLLATE NOCASE AND variant=? COLLATE NOCASE""", product_key).fetchone()[0]
+                products_seen.add(pid)
+                changed = new_product
+                source = (pid, row["source_name"], row["source_url"])
+                date = row["observed_at"]
+                # Undated rows describe the same observation when retried on a different day.
+                dated = int(row["explicit_date"])
                 if row["price"] is not None:
-                    db.execute("""INSERT INTO price_observations(product_id, source_name, source_url, price, currency, observed_at)
-                        VALUES (?, ?, ?, ?, ?, ?)""", (product["id"], row["source_name"], row["source_url"], row["price"], row["currency"], row["observed_at"]))
-                    prices_added += 1
-                if row["review_text"]:
-                    cursor = db.execute("""INSERT OR IGNORE INTO reviews(product_id, source_name, source_url, text,
-                        normalized_text, rating, review_date, imported_at, fingerprint) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (product["id"], row["source_name"], row["source_url"], row["review_text"],
-                         normalize_text(row["review_text"]), row["rating"], row["review_date"], imported_at, row["fingerprint"]))
-                    reviews_added += cursor.rowcount
-            db.execute("""INSERT INTO import_batches(id, source_name, imported_at, rows_seen, products_added, reviews_added, prices_added)
-                VALUES (?, ?, ?, ?, ?, ?, ?)""", (batch_id, source_name, imported_at, len(rows), products_added, reviews_added, prices_added))
-            db.commit()
-        except Exception:
+                    value = (*source, row["price"], row["currency"])
+                    inserted = db.execute("""INSERT INTO price_observations
+                        (product_id,source_name,source_url,price,currency,observed_at)
+                        SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM price_observations
+                        WHERE product_id=? AND source_name=? AND source_url=? AND price=? AND currency=?
+                        AND (?=0 OR observed_at=?))""", (*value, date, *value, dated, date)).rowcount
+                    prices_added += inserted
+                    changed += inserted
+                for key, spec in row["specs"].items():
+                    values = (*source, key, spec)
+                    changed += db.execute("""INSERT INTO product_spec_observations
+                        (product_id,source_name,source_url,attribute_key,value,observed_at)
+                        SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM product_spec_observations
+                        WHERE product_id=? AND source_name=? AND source_url=? AND attribute_key=? AND value=?
+                        AND (?=0 OR observed_at=?))""", (*values, date, *values, dated, date)).rowcount
+                if row["review_text"] or row["rating"] is not None:
+                    inserted = db.execute("""INSERT OR IGNORE INTO reviews(product_id,source_name,source_url,
+                        text,normalized_text,rating,review_date,imported_at,fingerprint) VALUES (?,?,?,?,?,?,?,?,?)""",
+                        (*source, row["review_text"], normalize_text(row["review_text"]), row["rating"],
+                         row["review_date"], imported_at, row["fingerprint"])).rowcount
+                    changed += inserted
+                    reviews_added += inserted
+                if changed:
+                    accepted += 1
+                    status = "valid"
+                else:
+                    duplicates += 1
+                    status, reason = "duplicate", "Observasi sudah pernah diimpor"
+            if len(details) < 250:
+                details.append({"line": row["line"], "status": status, "reason": reason})
+        if not preview and not accepted and not duplicates:
+            raise ValueError("Tidak ada baris valid untuk disimpan.")
+        if preview or not accepted:
             db.rollback()
-            raise
+            batch_id = None
+        else:
+            db.execute("""INSERT INTO import_batches(id,source_name,imported_at,rows_seen,products_added,
+                reviews_added,prices_added) VALUES (?,?,?,?,?,?,?)""",
+                (batch_id, source_name, imported_at, len(rows), products_added, reviews_added, prices_added))
+            db.commit()
     return {"batch_id": batch_id, "source_name": source_name, "imported_at": imported_at,
-            "rows_seen": len(rows), "products_added": products_added,
-            "reviews_added": reviews_added, "prices_added": prices_added}
+            "rows_seen": len(rows), "products_added": products_added, "reviews_added": reviews_added,
+            "prices_added": prices_added, "accepted": accepted, "duplicates": duplicates,
+            "duplicates_skipped": duplicates, "rejected": rejected, "distinct_products": len(products_seen),
+            "rows": details}
 
 
 def pending_reviews(model_version, limit):
     with database() as db:
         return [dict(row) for row in db.execute("""SELECT r.id, r.text FROM reviews r JOIN products p ON p.id=r.product_id
-            WHERE p.category_key='tws' AND NOT EXISTS (
+            WHERE p.category_key='tws' AND r.text<>'' AND NOT EXISTS (
             SELECT 1 FROM review_analysis_runs run WHERE run.review_id=r.id AND run.model_version=?)
             ORDER BY r.id LIMIT ?""", (model_version, limit))]
 

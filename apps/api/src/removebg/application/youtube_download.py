@@ -13,6 +13,7 @@ import requests
 from removebg.application.service import safe_name
 from removebg.config import OUTPUTS, prepare_dirs
 from removebg.domain import Cancelled
+from removebg.infrastructure.public_network import public_proxy
 from removebg.infrastructure.youtube_video import download_video, platform_url
 
 _INSTAGRAM_POLARIS_POST_QUERY = "27130156389949648"
@@ -20,6 +21,11 @@ _INSTAGRAM_LSD_PATTERN = r'\["LSD",\[\],\{"token":"([^"]+)"'
 
 
 def run_tiktok_video_download(url, output_name, progress, cancel: threading.Event):
+    with public_proxy() as proxy:
+        return _run_tiktok_video_download(url, output_name, progress, cancel, proxy)
+
+
+def _run_tiktok_video_download(url, output_name, progress, cancel, proxy):
     """Use TikWM to resolve public TikTok video URLs without browser cookies."""
     prepare_dirs()
     job = OUTPUTS / uuid.uuid4().hex[:12]
@@ -33,6 +39,7 @@ def run_tiktok_video_download(url, output_name, progress, cancel: threading.Even
         progress(0.03, "Mengambil tautan video publik dari TikWM…")
         response = requests.get(
             "https://www.tikwm.com/api/",
+            proxies=proxy.requests,
             params={"url": clean_url, "hd": "1"},
             headers={"User-Agent": "MyTools Local Video Downloader"},
             timeout=(10, 25),
@@ -52,7 +59,7 @@ def run_tiktok_video_download(url, output_name, progress, cancel: threading.Even
         final = job / f"{title}.mp4"
         progress(0.08, "Mengunduh video ke penyimpanan sementara…")
         with requests.get(
-            media_url,
+            media_url, proxies=proxy.requests,
             headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.tiktok.com/"},
             stream=True,
             timeout=(15, 45),
@@ -151,6 +158,11 @@ def _is_tiktok_cdn_url(value):
 
 
 def run_tiktok_photo_download(url, output_name, progress, cancel: threading.Event):
+    with public_proxy() as proxy:
+        return _run_tiktok_photo_download(url, output_name, progress, cancel, proxy)
+
+
+def _run_tiktok_photo_download(url, output_name, progress, cancel, proxy):
     """Download a TikTok photo post as individual image files."""
     prepare_dirs()
     job = OUTPUTS / uuid.uuid4().hex[:12]
@@ -159,7 +171,7 @@ def run_tiktok_photo_download(url, output_name, progress, cancel: threading.Even
     work.mkdir()
     log_path = job / "gallery-dl.log"
     command = [
-        sys.executable, "-m", "gallery_dl", "--config-ignore",
+        sys.executable, "-m", "gallery_dl", "--config-ignore", "--proxy", proxy.url, "-o", "extractor.proxy-env=false",
         "--directory", str(work), "--filename", "{num:>03}.{extension}",
         "--filter", "extension in ('jpg', 'jpeg', 'png', 'webp')", platform_url(url, "TikTok"),
     ]
@@ -203,6 +215,11 @@ def run_tiktok_photo_download(url, output_name, progress, cancel: threading.Even
 
 
 def run_instagram_photo_download(url, output_name, progress, cancel: threading.Event):
+    with public_proxy() as proxy:
+        return _run_instagram_photo_download(url, output_name, progress, cancel, proxy)
+
+
+def _run_instagram_photo_download(url, output_name, progress, cancel, proxy):
     """Download public Instagram post photos using its logged-out media query."""
     import json
     import re
@@ -225,6 +242,8 @@ def run_instagram_photo_download(url, output_name, progress, cancel: threading.E
     job = OUTPUTS / uuid.uuid4().hex[:12]
     job.mkdir()
     session = requests.Session()
+    session.trust_env = False
+    session.proxies = proxy.requests
     session.headers.update({
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
         "Accept": "*/*",

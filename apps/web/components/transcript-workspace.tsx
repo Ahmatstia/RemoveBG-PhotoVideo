@@ -16,7 +16,7 @@ declare global {
   }
 }
 
-const API = process.env.NODE_ENV === "development" ? "http://127.0.0.1:7860" : "";
+import { API, apiFetch } from "@/local-api";
 
 function videoIdFromUrl(value: string) {
   try {
@@ -111,8 +111,8 @@ export function TranscriptWorkspace({ jobId, jsonUrl, initialText, filename, med
     setDirty(false);
     setLoadError("");
     Promise.all([
-      fetch(API + jsonUrl, { cache: "no-store" }),
-      fetch(API + `/api/jobs/${jobId}/transcript-corrections`, { cache: "no-store" })
+      apiFetch(API + jsonUrl, { cache: "no-store" }),
+      apiFetch(API + `/api/jobs/${jobId}/transcript-corrections`, { cache: "no-store" })
         .then(async (response) => response.ok ? response.json() as Promise<{ texts?: unknown }> : null)
         .catch(() => null),
     ])
@@ -146,7 +146,7 @@ export function TranscriptWorkspace({ jobId, jsonUrl, initialText, filename, med
     const timer = window.setTimeout(async () => {
       setSaveStatus("saving");
       const save = saveQueue.current.catch(() => {}).then(async () => {
-        const response = await fetch(API + `/api/jobs/${jobId}/transcript-corrections`, {
+        const response = await apiFetch(API + `/api/jobs/${jobId}/transcript-corrections`, {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ texts }),
         });
         if (!response.ok) {
@@ -341,7 +341,7 @@ export function TranscriptWorkspace({ jobId, jsonUrl, initialText, filename, med
           key={sentence.index}
           ref={(node) => { if (node) segmentRefs.current.set(sentence.index, node); else segmentRefs.current.delete(sentence.index); }}
         >
-          {videoId ? <a className="transcript-time" href={youtubeTime(transcript.url, sentence.start)} target="_blank" rel="noreferrer" onClick={(event) => seek(event, sentence.start)} title="Geser pemutar ke waktu ini">{sentence.start_time || clock(sentence.start)}</a> : mediaUrl ? <button type="button" className="transcript-time" onClick={() => jumpTo(sentence.start)} title="Geser pemutar ke waktu ini">{sentence.start_time || clock(sentence.start)}</button> : <span className="transcript-time">{sentence.start_time || clock(sentence.start)}</span>}
+          {videoId ? <a className="transcript-time" href={youtubeTime(transcript.url, sentence.start)} target="_blank" rel="noreferrer" onClick={(event) => seek(event, sentence.start)} title="Geser pemutar ke waktu ini">{sentence.start_time || clock(sentence.start)}</a> : activeMediaUrl ? <button type="button" className="transcript-time" onClick={() => jumpTo(sentence.start)} title="Geser pemutar ke waktu ini">{sentence.start_time || clock(sentence.start)}</button> : <span className="transcript-time">{sentence.start_time || clock(sentence.start)}</span>}
           {editingIndex === sentence.index
             ? <textarea dir="auto" aria-label={`Koreksi kalimat ${sentence.index + 1}`} value={sentence.text} onChange={(event) => editSentence(sentence.index, event)} rows={Math.max(2, Math.min(5, Math.ceil(sentence.text.length / 72)))} />
             : <p className="transcript-sentence-text" dir="auto">{highlighted(sentence.text, query)}</p>}
@@ -355,7 +355,7 @@ export function TranscriptWorkspace({ jobId, jsonUrl, initialText, filename, med
               const label = <><small>{word.start_time || clock(word.start)}</small><span>{word.text}</span></>;
               return videoId
                 ? <a className={wordActive ? "is-playing" : ""} key={`${sentence.index}-${index}`} href={youtubeTime(transcript.url, word.start)} target="_blank" rel="noreferrer" onClick={(event) => seek(event, word.start)} title={`Geser ke ${word.start.toFixed(2)} detik`}>{label}</a>
-                : mediaUrl
+                : activeMediaUrl
                   ? <button type="button" className={wordActive ? "is-playing" : ""} key={`${sentence.index}-${index}`} onClick={() => jumpTo(word.start)} title={`Geser ke ${word.start.toFixed(2)} detik`}>{label}</button>
                   : <div className={`transcript-word-static ${wordActive ? "is-playing" : ""}`} key={`${sentence.index}-${index}`}>{label}</div>;
             })}</div>

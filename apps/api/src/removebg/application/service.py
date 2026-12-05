@@ -44,6 +44,8 @@ def run_video(path, mode, quality, points, export, preview_only, cancel, progres
 
     unload_transcriber()
     info, _ = inspect_video(path)
+    if export in {"mp4_green", "mp4_black"} and (info.width % 2 or info.height % 2):
+        raise ValueError("Ekspor MP4 membutuhkan lebar dan tinggi genap. Pilih MOV atau MKV untuk mempertahankan ukuran asli.")
     if mode == "Objek umum":
         validate_points(points, info.width, info.height)
     prepare_dirs()

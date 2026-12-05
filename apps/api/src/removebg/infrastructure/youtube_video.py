@@ -8,6 +8,7 @@ import imageio_ffmpeg
 from yt_dlp import YoutubeDL
 
 from removebg.domain import Cancelled
+from removebg.infrastructure.public_network import public_proxy
 FORMATS = {
     "Terbaik": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best",
     "1080p": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[height<=1080]",
@@ -80,6 +81,11 @@ def platform_url(value, platform):
 
 
 def download_video(url, platform, quality, folder: Path, progress, cancel: threading.Event):
+    with public_proxy() as proxy:
+        return _download_video(url, platform, quality, folder, progress, cancel, proxy.url)
+
+
+def _download_video(url, platform, quality, folder, progress, cancel, proxy_url):
     folder.mkdir(parents=True, exist_ok=True)
 
     def report_download(state):
@@ -92,6 +98,10 @@ def download_video(url, platform, quality, folder: Path, progress, cancel: threa
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     options = {
+        "proxy": proxy_url,
+        "hls_prefer_native": True,
+        # Unhandled streaming protocols must not fall back to direct FFmpeg network access.
+        "external_downloader_args": {"ffmpeg_i": ["-protocol_whitelist", "data"]},
         "format": FORMATS.get(quality, FORMATS["Terbaik"]),
         "outtmpl": str(folder / "video.%(ext)s"),
         "merge_output_format": "mp4",

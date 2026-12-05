@@ -11,7 +11,7 @@ Web app Windows lokal untuk menghapus latar video/foto, membuat transkrip multil
   - **[2] Video Downloader (Batch Multi-URL)**: Download puluhan link video sekaligus dalam 1 kali jalan (TikTok tanpa watermark, YouTube MP4/MP3, Instagram Reels, FB, Twitter/X).
   - **[3] Hapus Background Foto**: AI InSPyReNet untuk 1 foto atau 1 folder penuh sekaligus (Batch Transparent PNG).
   - **[4] Transkrip Audio / Video**: Whisper AI ke file teks TXT & subtitle SRT.
-  - **[5] SPK / Decision Support**: Matriks TOPSIS, SAW, AHP.
+  - **[5] SPK / Decision Support**: Katalog dan perbandingan produk berdasarkan data CSV.
   - **[6] Buka Web UI**: Membuka dashboard grafis di browser.
 
 ### Cara 2: Web App Lokal (Browser UI)
@@ -53,7 +53,7 @@ SAM merupakan segmentasi, bukan matting transparansi fisik: mask dipisahkan pada
 - **Preview MP4:** hanya lima detik pertama, resolusi ringan, pola kotak, dengan audio AAC dari 5 detik yang sama.
 - **PNG:** hasil foto dengan kanal alpha transparan.
 
-Input tidak pernah ditimpa. Hasil foto, video, transkrip, dan unduhan ditampilkan di web app dan disimpan sementara di folder temp Windows agar bisa dipratinjau atau diunduh. Hasil tidak disalin ke Downloads kecuali pengguna menekan tombol Simpan file. Cache dibersihkan saat aplikasi ditutup normal atau saat dijalankan kembali. Log aplikasi ada di data/app.log.
+Input tidak pernah ditimpa. Hasil foto, video, transkrip, dan unduhan ditampilkan di web app dan disimpan sementara di folder temp Windows agar bisa dipratinjau atau diunduh. Hasil tidak disalin ke Downloads kecuali pengguna menekan tombol Simpan file. Hasil pekerjaan dan riwayat memiliki retensi tujuh hari. Unggahan yang ditinggalkan kedaluwarsa setelah 24 jam. Saat aplikasi dijalankan kembali, file unggahan sementara dari proses sebelumnya dibersihkan. Log aplikasi ada di data/app.log.
 
 Pipeline membaca frame berurutan, mempertahankan timestamp termasuk VFR, menangani rotasi 90°, dan tidak menampung semua frame di memori. Video HDR ditolak agar tidak terjadi perubahan warna tanpa pemberitahuan. Input/output AI memakai RGB/alpha 8-bit; ekspor ProRes 10-bit tidak menciptakan kembali detail 10-bit yang hilang. Tidak ada klaim hasil identik dengan sumber atau garansi real-time.
 
@@ -84,7 +84,7 @@ API media tetap berada di backend bersama. Fitur analisis keputusan dipisahkan d
 
 Fitur tersedia melalui menu **Riset & Data → Analisis & perbandingan**, route `/decision-support`, dan API `/api/v1/decision-support`. Fitur mendukung kategori yang ditulis pada kolom wajib `category`, sehingga data TWS, laptop, kamera, dan kategori lain tersimpan dan ditampilkan terpisah. CSV menampung harga, rating, spesifikasi dinamis (`spec_*`), dan ulasan. Impor menampilkan preview serta memvalidasi data sebelum disimpan.
 
-Tahap awal menampilkan ringkasan katalog dan perbandingan data, tanpa preferensi/ranking personal. Analisis aspek AI yang tersedia saat ini khusus TWS dan hanya aktif setelah model dilatih dengan dataset berlabel. Kategori lain memerlukan dataset dan model yang sesuai sebelum analisis AI kategori tersebut dapat digunakan. Data bisa dimasukkan lewat CSV; scraper belum tersedia dan sumber scraping perlu ditentukan lebih dulu.
+Tahap awal menampilkan ringkasan katalog dan perbandingan data, tanpa preferensi/ranking personal. Analisis aspek AI yang tersedia saat ini khusus TWS dan hanya aktif setelah model dilatih dengan dataset berlabel. Kategori lain memerlukan dataset dan model yang sesuai sebelum analisis AI kategori tersebut dapat digunakan. CSV produk dan hasil ekspor scraper Shopee dapat diimpor di halaman Analisis. Untuk CSV Shopee, lengkapi kategori, merek, dan model produk.
 
 Siapkan CSV train/eval terpisah dengan kolom `review_text,aspect,sentiment`; labelnya `not_mentioned`, `negative`, `neutral`, atau `positive`. Pisahkan produk eval dari train dan pastikan keempat kelas terwakili.
 

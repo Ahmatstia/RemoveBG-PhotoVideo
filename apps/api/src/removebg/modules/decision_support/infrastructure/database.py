@@ -60,6 +60,7 @@ def database():
             );
             CREATE INDEX IF NOT EXISTS idx_products_category ON products(category_key, brand, model);
             CREATE INDEX IF NOT EXISTS idx_reviews_product ON reviews(product_id, review_date);
+            CREATE INDEX IF NOT EXISTS idx_specs_product ON product_spec_observations(product_id, attribute_key, observed_at);
             CREATE INDEX IF NOT EXISTS idx_prices_product ON price_observations(product_id, observed_at);
             CREATE INDEX IF NOT EXISTS idx_aspects_review ON review_aspect_predictions(review_id, aspect_key);
         """)

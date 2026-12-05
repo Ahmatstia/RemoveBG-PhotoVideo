@@ -66,9 +66,12 @@ if (-not (Test-Path (Join-Path $webPath 'out/index.html'))) {
     throw 'Frontend build belum dibuat. Jalankan npm run build dari apps/web.'
 }
 
-if (Test-LocalServer 'http://127.0.0.1:7860/api/health') {
-    Start-Process 'http://127.0.0.1:7860'
+$usePort = if ($env:MYTOOLS_PORT) { [int]$env:MYTOOLS_PORT } else { 7860 }
+$useUrl = "http://127.0.0.1:$usePort"
+if (Test-LocalServer "$useUrl/api/health") {
+    if ($env:MYTOOLS_OPEN_BROWSER -ne '0') { Start-Process $useUrl }
     exit 0
 }
 
 & $python -m removebg.api
+exit $LASTEXITCODE
