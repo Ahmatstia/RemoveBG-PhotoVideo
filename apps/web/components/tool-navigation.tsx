@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Clapperboard,
   Database,
+  FileText,
   ImagePlus,
 } from "lucide-react";
 
@@ -23,7 +24,7 @@ export function ToolNavigation({
   onSelectTool,
   disabled = false,
 }: {
-  activeTool: MediaTool | "decision-support" | "scraping";
+  activeTool: MediaTool | "decision-support" | "scraping" | "image-studio" | "pdf-studio" | "ocr-studio" | "audio-studio" | "video-studio" | "document-scan" | "presentation";
   onSelectTool?: (tool: MediaTool) => void;
   disabled?: boolean;
 }) {
@@ -33,6 +34,16 @@ export function ToolNavigation({
       <details className="tool-nav-group" open>
         <summary><span><Clapperboard size={15} /> Produksi Media</span><ChevronDown className="tool-nav-chevron" size={15} /></summary>
         <div className="tool-nav-items">
+          <a className={`tool-nav-item${activeTool === "presentation" ? " active" : ""}`} aria-current={activeTool === "presentation" ? "page" : undefined} href="/presentation-studio/"><span className="tool-nav-icon"><Clapperboard size={15}/></span>Studio Presentasi</a>
+          <a className={`tool-nav-item${activeTool === "video-studio" ? " active" : ""}`} aria-current={activeTool === "video-studio" ? "page" : undefined} href="/video-studio/">
+            <span className="tool-nav-icon"><Clapperboard size={15} /></span>Video Studio
+          </a>
+          <a className={`tool-nav-item${activeTool === "audio-studio" ? " active" : ""}`} aria-current={activeTool === "audio-studio" ? "page" : undefined} href="/audio-studio/">
+            <span className="tool-nav-icon"><AudioLines size={15} /></span>Audio Studio
+          </a>
+          <a className={`tool-nav-item${activeTool === "image-studio" ? " active" : ""}`} aria-current={activeTool === "image-studio" ? "page" : undefined} href="/image-studio/">
+            <span className="tool-nav-icon"><ImagePlus size={15} /></span>Image Studio
+          </a>
           {mediaTools.map(({ id, label, icon: Icon }) => {
             const active = activeTool === id;
             const content = <><span className="tool-nav-icon"><Icon size={15} /></span>{label}</>;
@@ -43,6 +54,10 @@ export function ToolNavigation({
             );
           })}
         </div>
+      </details>
+      <details className="tool-nav-group" open>
+        <summary><span><FileText size={15} /> Dokumen</span><ChevronDown className="tool-nav-chevron" size={15} /></summary>
+        <div className="tool-nav-items"><a className="tool-nav-item" href="/pdf-studio/editor/?draw_signature=1#buat-tanda-tangan"><span className="tool-nav-icon"><FileText size={15} /></span>Buat tanda tangan</a><a className={`tool-nav-item${activeTool === "document-scan" ? " active" : ""}`} aria-current={activeTool === "document-scan" ? "page" : undefined} href="/scan-dokumen/"><span className="tool-nav-icon"><FileText size={15} /></span>Scan Dokumen</a><a className={`tool-nav-item${activeTool === "pdf-studio" ? " active" : ""}`} aria-current={activeTool === "pdf-studio" ? "page" : undefined} href="/pdf-studio/"><span className="tool-nav-icon"><FileText size={15} /></span>PDF Studio</a><a className={`tool-nav-item${activeTool === "ocr-studio" ? " active" : ""}`} aria-current={activeTool === "ocr-studio" ? "page" : undefined} href="/ocr-studio/"><span className="tool-nav-icon"><FileText size={15} /></span>OCR Studio</a></div>
       </details>
       <details className="tool-nav-group" open>
         <summary><span><Database size={15} /> Riset &amp; Data</span><ChevronDown className="tool-nav-chevron" size={15} /></summary>

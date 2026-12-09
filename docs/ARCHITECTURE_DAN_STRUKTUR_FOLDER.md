@@ -1,5 +1,7 @@
 # 03 — SYSTEM ARCHITECTURE DAN STRUKTUR FOLDER
 
+> **Referensi historis, bukan arsitektur aktual MyTools.** Isi di bawah berasal dari contoh aplikasi klasifikasi katarak. Nama domain medis, TensorFlow/Keras, PostgreSQL, dan Docker Compose tidak menjadi keputusan stack MyTools. Gunakan README utama, `PRODUCT_DECISION_ASSISTANT_INTEGRATION_PLAN.md`, dan `../MYTOOLS_FEATURE_BLUEPRINT.md` bagian 0 untuk kondisi serta rencana MyTools. Contoh ini dipertahankan sebagai referensi pemisahan tanggung jawab.
+
 **Versi:** 2.0  
 **Arsitektur:** Monorepo + modular monolith backend + feature-first frontend  
 **Stack:** Next.js, FastAPI, TensorFlow/Keras, PostgreSQL, Docker Compose

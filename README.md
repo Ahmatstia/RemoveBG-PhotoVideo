@@ -2,6 +2,42 @@
 
 Web app Windows lokal untuk menghapus latar video/foto, membuat transkrip multilingual dari YouTube, dan mengunduh video. Frontend Next.js disajikan oleh API FastAPI, sementara pemrosesan AI tetap berjalan di Python dan GPU lokal. Fitur online dan unduhan model pertama kali memerlukan internet. Penghapusan latar ditargetkan untuk RTX 3050 Laptop 6 GB; input video SDR hingga 1920×1080 / 1080×1920 dan 15 menit.
 
+## Menemukan alat di beranda
+
+Buka `/`, lalu gunakan **Temukan alat untuk pekerjaanmu**. Katalog memuat 17 alat/pintasan yang sudah tersedia, termasuk Foto maksimal 500 KB, Latihan presentasi, PDF, tanda tangan, OCR, dan analisis ulasan.
+
+1. Ketik kebutuhan seperti **foto 500 KB**, **gabung PDF**, **rekam presentasi**, **ambil teks**, atau **ulasan Shopee**. Pencarian memakai nama/deskripsi/kata kunci, tidak membedakan huruf besar atau aksen, dan menyamakan `500 KB` dengan `500kb`. Ini pencarian kata kunci, bukan chatbot; gunakan istilah lain jika belum cocok.
+2. Filter **Media**, **Dokumen**, atau **Riset & Data** bila diperlukan. Kata pencarian dan kategori berlaku bersama. **Hapus pencarian** mempertahankan kategori; **Tampilkan semua** menghapus keduanya. Bila hasil kosong, tersedia petunjuk dan tombol reset.
+3. Buka **Cara pakai singkat** untuk panduan tiga langkah, lalu **Buka alat**. Foto 500 KB dan latihan presentasi langsung membuka mode terkait. Pilihan alat media di beranda memindahkan fokus ke formulir tanpa memuat ulang halaman; memilih alat yang sama mempertahankan sumber yang sudah dipilih.
+
+Katalog bisa dilipat. URL `?tool=...` dan `?job=...` membuka ruang kerja dengan katalog tertutup supaya proses/hasil tetap mudah ditemukan. Pilihan pada navigasi media memperbarui URL alat. Selama unggahan atau pekerjaan media aktif, pembukaan alat dari katalog dikunci; pencarian/panduan masih bisa dipakai. Pencarian dibatasi 160 karakter, berjalan di browser, dan tidak disimpan atau dikirim sebagai permintaan API. Mengetik, menyaring, atau membaca panduan tidak menjalankan pemrosesan.
+
+Verifikasi katalog: build static export, TypeScript, pemeriksaan model pencarian, `scripts/test_tool_catalog.py`, dan seluruh regresi browser `scripts/test_image_studio.py` lulus. Pengujian mencakup 17 tujuan halaman/mode, panduan, Unicode/satuan, filter gabungan, hasil kosong/reset, keyboard, sumber foto yang bertahan, URL/riwayat aktif, penguncian saat unggahan/pekerjaan, serta tata letak 320–1440 px. Semua respons API dan gambar pada tes ini sintetis di server statis sementara; pemrosesan GPU, layanan luar dan keseluruhan engine fitur tidak diuji ulang. Backend/dependency tidak berubah.
+
+## Video Studio
+
+Buka **Produksi Media → Video Studio** (`/video-studio/`). Pilih Potong video, Kompres video, atau Rasio & crop, lalu unggah satu MP4/MOV/MKV/AVI/WebM. Pemutar sumber dapat digunakan untuk menetapkan awal/akhir dalam detik pecahan dan memutar pratinjau potongan. Hasil berupa MP4 H.264/AAC yang dapat diputar dan diunduh. Riwayat pekerjaan tetap tersedia setelah pindah halaman atau reload.
+
+Potongan dienkode ulang dengan kualitas tinggi dan mengikuti presisi frame. Kompresi menyediakan preset Lebih kecil (hingga 720p), Seimbang (hingga 1080p), dan Kualitas lebih tinggi (hingga 1080p), mempertahankan rasio dan tidak memperbesar video kecil. Batas orientasi vertikal mengikuti sisi panjang/pendek yang sama. Ukuran sumber/hasil dan penghematan sebenarnya ditampilkan; file yang sudah terkompresi dapat membesar. File asli tidak ditimpa.
+
+**Rasio & crop:** pilih 9:16 (1080×1920), 16:9 (1920×1080), 1:1 (1080×1080), atau 4:5 (1080×1350). Mode Crop memenuhi bingkai; seret gambar dengan mouse/sentuhan, gunakan tombol panah (Shift untuk langkah lebih besar; Home untuk pusat), atau atur penggeser horizontal/vertikal. Mode Tambahkan latar mempertahankan seluruh gambar dengan warna pilihan. Tombol Putar sumber dan penggeser waktu membantu memeriksa isi sepanjang video. Klik Ekspor rasio video, dengarkan/lihat hasil lalu unduh. Garis bantu tidak ikut diekspor. Posisi crop tetap sepanjang video; video kecil diperbesar ke resolusi ekspor, tanpa meningkatkan kualitas sumber. Pratinjau dan ekspor memakai koordinat piksel genap yang sama.
+
+Batas sumber 500 MB, 30 menit, SDR hingga 8,3 MP/3.840 piksel per sisi dan 1–60 fps. HDR/BT.2020 ditolak agar warna tidak berubah tanpa tone mapping. Rotasi 0/90/180/270° ditangani otomatis, piksel nonpersegi dinormalkan, dan dimensi ganjil disesuaikan genap. Hanya trek video/audio pertama; audio AAC maksimal stereo/48 kHz. Transparansi, subtitle dan metadata sumber tidak dipertahankan. Video tanpa audio tetap tanpa audio. Pratinjau sumber mengikuti dukungan codec browser; rentang masih bisa diisi manual jika sumber tidak dapat diputar.
+
+Pemrosesan lokal tanpa dependensi/model baru, hasil maksimal 1 GB, waktu proses maksimal 20 menit, disk kosong minimal 1,25 GB. Pembatalan menghentikan FFmpeg dan membersihkan hasil sementara; unggahan dilepas setelah selesai/gagal/batal, hasil mengikuti retensi tujuh hari. Rasio bebas di luar empat preset, crop bergerak, latar blur, batch, merge, subtitle dan ekspor transparan belum termasuk. Operasi potong, kompres dan rasio dijalankan terpisah; hasil unduhan dapat dipilih sebagai sumber proses berikutnya.
+
+Tes backend ada di `apps/api/tests/test_video_studio.py` dan `test_video_framing.py`. Uji browser: build web, lalu `.venv/Scripts/python.exe -B scripts/test_video_studio.py`; script menjalankan aplikasi/API asli dalam salinan sementara dengan media sintetis, tanpa menyentuh aplikasi/data pengguna. Ia menguji drag mouse/sentuhan/keyboard, empat rasio, warna latar dan kecocokan piksel pratinjau CSS dengan MP4 hasil. Pengendali FFmpeg bersama juga diuji melalui regresi Audio Studio.
+
+## Audio Studio
+
+Buka **Produksi Media → Audio Studio** (`/audio-studio/`). Pilih Video ke audio, Potong audio, atau Konversi audio, lalu unggah satu file. Dengarkan sumber; untuk memotong, isi awal/akhir dalam detik (pecahan boleh) atau gunakan posisi pemutar. Pilih MP3/WAV/M4A/FLAC dan tekan tombol proses. Dengarkan hasil lalu unduh. Pekerjaan tetap berjalan saat berpindah halaman dan hasil bisa dibuka kembali melalui Pekerjaan terbaru.
+
+Pemrosesan menggunakan FFmpeg lokal yang sudah tersedia, tanpa model atau provider tambahan. Sumber maksimal 500 MB/2 jam, 1–8 kanal dan 8–192 kHz; video harus memiliki trek audio. Hasil menggunakan 48 kHz dan maksimal stereo, WAV PCM 16-bit, bitrate MP3 128/192/256/320 kbps atau AAC 128/192/256 kbps. FLAC menyimpan hasil konversi tanpa kompresi lossy tambahan; konversi tidak meningkatkan kualitas sumber. Metadata sumber/cover/chapters tidak disalin. Browser mungkin tidak mendukung pratinjau sebagian format sumber; konversi masih dapat dicoba.
+
+Hasil maksimal 1 GB; WAV yang diperkirakan melebihi batas ditolak sebelum pemrosesan. Disk kosong harus mencukupi perkiraan PCM hasil (maksimal 1 GB) ditambah cadangan 256 MB. Pemrosesan dibatasi 20 menit per pekerjaan. Batalkan melalui panel status; file hasil sementara dibersihkan. File asli di perangkat tidak ditimpa; salinan unggahan dilepas setelah job dan hasil mengikuti retensi tujuh hari. Belum ada batch, gabung, fade, normalisasi volume, atau pengolahan trek audio selain trek pertama.
+
+Tes backend: `apps/api/tests/test_audio_studio.py`. Regresi browser: build web, lalu `.venv/Scripts/python.exe -B scripts/test_audio_studio.py`. Script menjalankan salinan aplikasi/API di port sementara, mengunggah media sintetis, memeriksa isi potongan, empat format, pemutar/unduhan, pemulihan input dan tampilan mobile; aplikasi/data pengguna tidak disentuh.
+
 ## Menjalankan
 
 ### Cara 1: Terminal Interactive CLI (Paling Cepat & Ringan) — REKOMENDASI
@@ -25,6 +61,146 @@ Untuk mengedit tampilan dengan auto-refresh, jalankan `npm run dev` dari folder 
 Pada **Scraping ulasan Shopee**, pilih **Semua ulasan yang tersedia** untuk menelusuri hingga halaman terakhir dengan jeda 3 detik antarhalaman. Mode ini mencakup seluruh rating, termasuk ulasan tanpa teks atau media. Jika dibatalkan, koneksi gagal, atau layanan membatasi akses setelah data terkumpul, hasil CSV/JSON tersedia dengan status **hasil parsial**. Penelusuran mengikuti halaman yang dapat diakses pada sesi tersebut. Di CLI, gunakan `--limit 0` untuk mode semua.
 
 Model diunduh dari repositori resmi pada pemakaian pertama dan disimpan di folder models. Setelah model tersimpan, penghapusan latar dan transkripsi file lokal bisa dijalankan tanpa internet; mengambil konten dari platform video tetap memerlukan internet. API hanya mendengarkan di 127.0.0.1 dan tidak membuka akses jaringan lokal.
+
+### Studio Presentasi — rekaman dan latihan
+
+Buka **Produksi Media → Studio Presentasi** (`/presentation-studio/`). Pilih **Rekam biasa** untuk merekam layar/webcam, atau **Latihan presentasi** untuk membaca naskah berjalan dengan timer.
+
+**Latihan presentasi:**
+
+1. Pilih **Latihan presentasi**, lalu tempel naskah (maksimal 50.000 karakter). Naskah boleh kosong untuk latihan berbicara bebas. Atur ukuran tulisan, kecepatan gulir 10–100 px/detik, dan target 0,5–30 menit dengan kelipatan 0,5 menit.
+2. Tekan **Mulai latihan** untuk berlatih tanpa izin kamera/mikrofon. Gunakan **Jeda latihan**, **Lanjutkan latihan**, lalu **Selesai latihan** untuk melihat durasi dan selisih target. Target yang terlewati diberi penanda visual; sesi tidak dihentikan otomatis.
+3. Roda mouse, sentuhan atau tombol gulir keyboard mematikan gulir otomatis agar kamu bisa mengatur posisi. Centang **Gulir otomatis** untuk melanjutkan; **Ke awal naskah** mengulang posisi bacaan. Saat tab tidak terlihat, gulir dijeda tetapi timer tetap berjalan. Mengganti mode menjeda latihan dan mempertahankan naskah di tab.
+4. Untuk merekam latihan, tekan **Pilih sumber & periksa** lalu **Mulai merekam**. Mode ini memakai webcam dan mikrofon pilihan; naskah tidak masuk ke gambar video. Timer dan posisi naskah mulai dari awal, lalu mengikuti jeda/lanjut rekaman. Selesaikan sesi, buat MP4, lalu unduh seperti rekaman biasa.
+5. **Unduh naskah TXT** sebelum memuat ulang/menutup halaman. Naskah hanya berada di memori tab, tidak dikirim bersama rekaman atau disimpan dalam cadangan browser/riwayat pekerjaan. Perubahan yang belum diunduh memicu peringatan saat meninggalkan halaman; peringatan browser bukan jaminan pemulihan.
+
+**Rekam biasa:**
+
+1. Pilih **Layar & presentasi** atau **Webcam saja**. Atur apakah ingin memakai webcam, mikrofon, dan audio layar/tab. Untuk webcam kecil, pilih sudut serta ukuran 20/25/30% lebar video. **Arah webcam → Normal** mempertahankan arah kamera; **Cermin** membalik kiri-kanan. Pilihan arah dapat diubah saat pratinjau, sebelum merekam, dan berlaku pada MP4 hasil. Hanya webcam yang dicerminkan; materi layar tetap normal. Tulisan yang ada dalam gambar webcam ikut terbalik pada mode Cermin. File WebM mentah tetap sesuai sumber kamera.
+2. Klik **Pilih sumber & periksa**, lalu pilih sumber melalui dialog browser dan izinkan perangkat yang dipilih. Pratinjau dibisukan agar tidak menimbulkan umpan balik; level suara menunjukkan audio yang masuk. Perangkat yang terdeteksi dapat dipilih setelah izin diberikan: tutup pratinjau terlebih dahulu untuk mengganti pilihan.
+3. Klik **Mulai merekam**. Gunakan **Jeda/Lanjutkan**, **Bisukan mikrofon/audio sumber**, dan **Berhenti & simpan**. Pengakhiran berbagi layar atau perangkat yang terputus menghentikan sesi dan menyimpan bagian yang tersedia.
+4. Klik **Buat MP4 gabungan** untuk menggabungkan sumber menjadi video 720p/30 fps yang dapat diputar dan dicari waktunya, lalu **Unduh MP4**. Pemrosesan berlangsung di backend PC lokal. Gagal mengirim/menggabungkan atau pembatalan MP4 tidak menghapus cadangan browser.
+5. **Potong / kompres di Video Studio** membuka hasil otomatis di tab baru (maksimal 500 MB). Untuk transkripsi, unduh MP4 lalu pilih file tersebut pada **Transkripsi → File audio atau video**.
+
+Layar/utama dan webcam direkam terpisah dengan MediaRecorder native, lalu disatukan oleh FFmpeg existing; pratinjau bukan sumber rekaman. Posisi webcam pada MP4 mengikuti pratinjau 16:9 dengan jarak 16 piksel pada keluaran 1280×720; webcam dan sumber mempertahankan rasio dengan latar hitam bila perlu. Mikrofon dan audio sumber yang benar-benar diberikan browser dicampur menjadi satu trek, tanpa diputar ke speaker oleh aplikasi. Gunakan headset bila merekam keduanya. Izin sumber diminta dari tombol pengguna; situs tidak memilih layar atau mengambil perangkat secara diam-diam.
+
+Audio layar/tab bergantung pada browser, sistem operasi, sumber yang dipilih, dan pilihan **bagikan audio** pada dialog browser; permintaan audio tidak menjamin trek tersedia ([MDN getDisplayMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)). Badge pratinjau menunjukkan sumber audio aktual. Jika browser tidak memberikan audio, halaman menjelaskannya. Gunakan Chrome/Edge desktop dengan localhost/HTTPS; browser tanpa perekaman layar/WebM VP8 menampilkan pesan atau dapat memakai webcam bila didukung. Jangan kunci perangkat atau menutup sumber yang dibagikan. Aktivitas browser/OS tetap dapat menghentikan atau menjeda pengiriman sumber; aplikasi menghentikan sesi bila sumber tetap muted selama 10 detik.
+
+Potongan rekaman dicadangkan bertahap ke IndexedDB pada browser dan alamat MyTools yang sama. **Cadangan di browser ini → Buka cadangan** memulihkan sesi setelah reload/penutupan tab selama potongan masih tersedia. Sesi terbuka/terputus diberi peringatan; bagian terakhir yang belum tersimpan dapat hilang. Cadangan tidak otomatis dihapus setelah MP4 dibuat: gunakan tombol hapus dan konfirmasi setelah hasil penting diunduh. Cadangan yang sedang dipakai rekaman di tab lain tidak dapat dibuka/dihapus; satu sesi merekam aktif per alamat browser. Mode privat, kuota penuh, pembersihan data situs atau penghapusan penyimpanan oleh browser dapat menghilangkan cadangan.
+
+Jika penyimpanan gagal saat merekam, aplikasi berhenti dan mempertahankan potongan di memori tab untuk **Unduh utama mentah/Webcam mentah**; jangan tutup tab sebelum file tersebut diunduh. File mentah berupa WebM terpisah dan durasinya mungkin belum terbaca hingga diproses menjadi MP4. Sesi terlalu singkat/tanpa data utama diberi pesan. Penutupan browser/PC mendadak tidak menjamin seluruh sesi pulih; cadangan bersifat upaya pemulihan, bukan pengganti unduhan. Interval potongan bukan penentu durasi; interval browser dapat tertunda ([MDN dataavailable](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/dataavailable_event)).
+
+Batas awal: 30 menit waktu merekam, 60 menit termasuk jeda, sekitar 400 MB total per sesi; upload mentah maksimal 500 MB total/1080p, maksimal dua sumber. Hasil MP4 maksimal 1 GB dengan retensi tujuh hari; sediakan minimal 1,25 GB disk kosong untuk konversi. Aktivasi audio yang menggantung memiliki batas waktu delapan detik; pemrosesan audio yang terhenti saat sesi berjalan menghentikan rekaman dengan pemberitahuan. Semua media tetap lokal. Tidak ada dependency baru atau perubahan stack GPU.
+
+Verifikasi terbaru: 379 tes backend lulus, termasuk 31 tes Studio Presentasi (11 kasus tambahan arah webcam); build static export dan TypeScript lulus. Regresi browser memeriksa Normal/Cermin saat pratinjau, arah piksel MP4 untuk webcam kecil dan webcam saja, materi layar tetap normal, penguncian saat merekam serta arah yang bertahan setelah reload/pemulihan cadangan. Tes `scripts/test_presentation_studio.py` memakai Chrome dengan sumber video/audio sintetis, MediaRecorder/AudioContext/IndexedDB nyata dan startup/API/FFmpeg asli di salinan sementara. Mencakup izin/batal, jeda/lanjut, mute, cadangan/reload, kegagalan kuota, sumber terputus, dua tab, penggabungan/unduhan MP4, geometri/audio, riwayat, dan penerusan Video Studio. Tes tidak mengakses layar atau perangkat pribadi. Dialog pemilih OS, perangkat fisik, sesi penuh 30 menit/400 MB, dan browser selain Chrome belum diuji langsung.
+
+Verifikasi mode latihan: pemeriksaan model timer/validasi target/gulir pecahan, regresi browser latihan dan perekaman existing, build static export serta TypeScript lulus. `scripts/test_presentation_practice.py` menguji latihan tanpa perangkat, jeda/lanjut, gulir manual/otomatis, font, target terlewati, pergantian mode, TXT, tampilan 320–1540 px, sinkronisasi rekaman, MP4 sebenarnya tanpa naskah, riwayat dan privasi setelah reload. Semua sumber sintetis dan server sementara terisolasi; tanpa akses perangkat pribadi atau layanan produksi. Backend tidak berubah pada penambahan latihan; suite lengkap backend tidak diulang. Perangkat fisik, sesi panjang penuh dan browser selain Chrome belum diverifikasi untuk mode latihan.
+
+### Image Studio
+
+Buka **Image Studio** pada navigasi, atau tekan **Lanjut ke Image Studio** pada hasil hapus latar foto. Pilih satu PNG/JPG/WebP, atur lebar/tinggi dan rasio, pilih format serta kualitas, lalu tekan **Buat hasil**. Preview menampilkan ukuran sebelum/sesudah; tekan **Unduh** untuk menyimpan gambar baru.
+
+Untuk foto yang ditolak formulir karena melebihi **500 KB**, tekan **Foto maksimal 500 KB**, pilih foto, lalu **Kecilkan foto → Unduh JPG**. Mode **Batas ukuran file** menyediakan preset 100/200/300/500/1.000 KB atau batas bilangan bulat 1–20.000 KB. Ia memakai batas desimal konservatif: 500 KB = 500.000 byte. Kualitas JPEG dicoba pada 65–92%; dimensi dikecilkan dengan rasio tetap hanya bila kualitas belum cukup. Tidak ada crop atau perubahan file asli. Hasil yang melebihi batas tidak ditawarkan untuk diunduh. Periksa detail foto, dimensi dan ketentuan format pada formulir; pencapaian batas byte tidak memverifikasi semua syarat unggahan. Area transparan memakai warna latar JPG pilihan (default putih).
+
+Pratinjau menampilkan dimensi hasil, ukuran aktual, byte dibanding batas, dan parameter kualitas. Perubahan batas/warna/mode membatalkan hasil lama. Reset/penggantian sumber menghentikan percobaan berikutnya dan mengabaikan encode yang sudah berjalan. Kunjungi `/image-studio/?mode=target` untuk langsung membuka mode batas ukuran. File dan hasil hanya ada pada tab hingga diunduh; reload mempertahankan pilihan mode dari URL, bukan foto.
+
+Pemrosesan file dari perangkat berlangsung di browser tanpa upload. Batas input/output: 20 megapiksel, 8.192 piksel per sisi; input maksimal 20 MB. Pemeriksaan isi dan dimensi mendahului decode. PNG/WebP mempertahankan transparansi; ekspor JPG mengisi area transparan dengan warna pilihan. Kualitas hanya berlaku untuk JPG/WebP, dan file hasil tidak selalu lebih kecil. Foto berorientasi EXIF ditampilkan sesuai orientasinya; ekspor membuat gambar baru tanpa menjamin pelestarian metadata/profil sumber.
+
+Gambar animasi, batch, dan crop belum didukung. Pengaturan yang berubah membatalkan preview/unduhan lama. File dan hasil tidak disimpan sebagai job permanen: unduh sebelum menutup atau memuat ulang tab. Ganti gambar atau **Hapus & mulai ulang** untuk melepaskan sumber dan preview dari editor.
+
+Untuk regresi browser dengan gambar sintetis, jalankan `npm run build`, kemudian `.venv/Scripts/python.exe -B scripts/test_image_studio.py`. Script memakai Chrome lokal dan server static sementara, tanpa API produksi atau unggahan data pengguna. Uji target memeriksa ukuran file JPG unduhan nyata (500/200/100/60 KB), resize/rasio, penyesuaian kualitas tanpa resize, orientasi EXIF, transparansi, batas invalid/tidak tercapai, reset saat encode, mobile dan mode URL.
+
+### PDF Studio
+
+Buka **Dokumen → PDF Studio** (`/pdf-studio/`). Nama ini adalah modul di dalam MyTools, bukan domain internet terpisah. Pilih salah satu alat, unggah file, atur pilihan, lalu tekan **Proses**:
+
+- **Gabung PDF:** 2–10 PDF; tombol naik/turun mengatur urutan file.
+- **Pisah PDF:** rentang seperti `1-3,4-6` menjadi dua PDF dalam ZIP; kosong berarti satu PDF per halaman.
+- **Ambil halaman:** `3,1-2` menghasilkan satu PDF dalam urutan tersebut.
+- **Atur urutan:** tuliskan seluruh halaman tepat sekali, misalnya `3,1,2`, atau gunakan tombol balik urutan.
+- **Hapus halaman:** tuliskan halaman yang dihapus; minimal satu halaman harus tersisa.
+- **Putar halaman:** 90/180/270 derajat pada halaman pilihan; kosong berarti semua halaman.
+- **Kompres PDF:** optimasi struktur/stream atau mode seimbang yang menurunkan kualitas gambar tertentu. Teks tidak dirasterisasi. Jika hasil tidak lebih kecil, file asli diberikan dengan penjelasan.
+- **Gambar ke PDF:** JPG/PNG/WebP diam, satu gambar per halaman pada 150 DPI, mengikuti urutan file. Orientasi EXIF dikoreksi, transparansi menjadi putih.
+- **PDF ke gambar:** halaman pilihan menjadi PNG/JPG dalam ZIP, resolusi 72/120/150/200 DPI.
+
+File diproses oleh backend di PC lokal, tanpa provider eksternal. Batas: 25 MB per file, 100 MB gabungan, 10 file, 200 halaman per pekerjaan, dan hasil maksimal 200 MB termasuk preview. Gambar input maksimal 20 MP/8.192 piksel per sisi. Render PDF ke gambar dibatasi 16 MP per halaman, 8.192 piksel per sisi, dan 80 MP total; kurangi DPI/halaman jika batas terlampaui. Sediakan minimal 512 MB disk kosong.
+
+Preview berupa gambar halaman pertama. Unduh PDF/ZIP hasil, atau buka kembali melalui riwayat pekerjaan. Job dapat dibatalkan; hasil tersimpan mengikuti retensi tujuh hari. File sumber di perangkat tidak ditimpa; salinan unggahan dibersihkan setelah proses. Perubahan dapat memengaruhi bookmark/lampiran/fitur khusus PDF. PDF terenkripsi, formulir interaktif, dan tanda tangan digital bersertifikat belum didukung; tidak ada pembobolan password. Konversi Word/Excel dan perubahan teks asli PDF belum tersedia. Ekstraksi teks scan tersedia terpisah di OCR Studio.
+
+Regresi menyeluruh: `npm run build`, lalu `.venv/Scripts/python.exe -B scripts/test_pdf_studio.py`. Script membuat salinan aplikasi sementara, memakai API asli pada port terpisah dan dokumen sintetis; tidak mematikan atau mengubah aplikasi/data yang sedang digunakan.
+
+Library: [pypdf](https://github.com/py-pdf/pypdf) (BSD-3-Clause) dan [pypdfium2/PDFium](https://github.com/pypdfium2-team/pypdfium2) (ketentuan Apache-2.0/BSD serta lisensi komponen yang dibundel). PDFium dipanggil secara serial sesuai batas thread-safety. Pertahankan pemberitahuan lisensi dependency saat mendistribusikan aplikasi.
+
+#### Isi & tanda tangan PDF
+
+Buka kartu **Isi & tanda tangan** pada PDF Studio, atau `/pdf-studio/editor/`:
+
+1. Pilih PDF biasa. Untuk tanda tangan, pilih gambar PNG atau buka **Buat tanda tangan dengan mouse / jari** untuk menggambarnya langsung.
+2. Pilih halaman, klik lokasi di pratinjau, lalu tambahkan **Teks**, **Tanggal**, atau **Tanda tangan**.
+3. Isi nama/keterangan, ubah ukuran dan warna teks; seret elemen atau gunakan tombol panah (Shift untuk langkah lebih besar). Atur ukuran tanda tangan melalui sudut gambar atau kontrol ukuran. Zoom membantu penempatan pada layar kecil.
+4. Gunakan **Urungkan/Ulangi** bila perlu, lalu **Ekspor PDF baru** dan unduh hasilnya. Garis pilihan tidak ikut diekspor; file asli tidak ditimpa.
+
+Teks tambahan tetap dapat dipilih pada PDF hasil. Halaman asli tetap berupa konten PDF, dengan penanganan rotasi, CropBox, dan UserUnit; transparansi tanda tangan dipertahankan. Ini menambahkan elemen baru, bukan mengganti teks asli atau mengisi formulir interaktif. Tanda tangan berupa gambar tanpa sertifikat digital. Periksa kembali posisi dan isi PDF hasil sebelum digunakan.
+
+Batas editor: satu PDF maksimal 25 MB/200 halaman, satu PNG diam maksimal 5 MB/4 MP/4.096 piksel per sisi, 100 elemen, 500 karakter/10 baris per elemen teks dan 10.000 karakter total. Ukuran teks 6–96 point. Font lokal mendukung Latin/Indonesia dan simbol umum; karakter yang belum didukung, termasuk emoji/CJK, ditolak dengan pesan. Elemen harus berada di dalam halaman. Hasil maksimal 200 MB termasuk preview; sediakan minimal 512 MB disk kosong. Ketentuan PDF terkunci/formulir interaktif/tanda tangan digital mengikuti PDF Studio.
+
+Draf hanya berada di memori tab. Perubahan belum diekspor memunculkan peringatan saat meninggalkan halaman dan menghalangi penggantian sumber. Setelah pekerjaan selesai, gagal, atau dibatalkan, **Buka kembali draf** dapat memulihkan sumber dan posisi selama tab masih terbuka. Muat ulang/menutup tab menghilangkan draf tersebut; PDF hasil tetap tersedia melalui riwayat sesuai retensi tujuh hari. Salinan unggahan PDF/PNG dibersihkan setelah pekerjaan. Jangan menutup tab sebelum hasil diunduh atau draf diekspor.
+
+Editor memakai ReportLab 4.4.9 dan font Vera yang dibundel secara lokal, tanpa pengambilan font eksternal. Dependency baru ini memakai Pillow existing tanpa perubahan dependency GPU. Setelah memperbarui dependency, mulai ulang backend ketika pekerjaan aktif telah selesai.
+
+Regresi: `.venv/Scripts/python.exe -B -m pytest -q -p no:cacheprovider -c apps/api/pyproject.toml apps/api/tests/test_pdf_editor.py`; setelah `npm run build`, jalankan `.venv/Scripts/python.exe -B scripts/test_pdf_editor.py`. Tes memakai dokumen sintetis dan aplikasi/API sementara: unggahan, posisi mouse/sentuh/keyboard, ukuran, undo/redo, halaman berotasi, ekspor nyata, pemulihan draf, error, riwayat dan mobile. Posisi pratinjau dibandingkan dengan PDF hasil; render PDFium dan Poppler diperiksa. Seluruh 314 tes backend, build static, TypeScript, uji browser editor dan sembilan alat PDF existing lulus pada verifikasi tahap ini. Browser selain Chrome dan seluruh variasi PDF kompleks belum diverifikasi.
+
+#### Membuat tanda tangan sendiri
+
+Buka **Dokumen → Buat tanda tangan** atau kartu **Buat tanda tangan** di PDF Studio. Pintasan ini membuka area gambar pada editor PDF; tidak perlu memilih PDF untuk menggambar atau mengunduh PNG.
+
+1. Pilih tinta **Hitam/Biru** dan ketebalan **Tipis/Sedang/Tebal/Sangat tebal**. Pengaturan berlaku pada goresan berikutnya.
+2. Gambar dengan mouse, jari atau pena. **Urungkan goresan**, **Ulangi goresan**, dan **Hapus semua** tersedia; penghapusan seluruh gambar dapat diurungkan selama tab masih terbuka.
+3. **Unduh PNG transparan** menghasilkan PNG yang dipotong mengikuti goresan dengan sedikit ruang tepi. Latar putih, garis panduan dan kursor pada editor tidak masuk ke berkas. Pratinjau kotak-kotak menunjukkan transparansi.
+4. **Gunakan tanda tangan ini** memasang PNG ke editor tanpa memilih ulang file. Pilih PDF, klik **Tanda tangan** pada panel elemen, atur posisi/ukuran, lalu **Ekspor PDF baru**. Jika tanda tangan sudah ditempatkan pada PDF, hapus elemen terkait sebelum mengganti PNG agar posisi/gambar yang sedang digunakan tidak berubah diam-diam.
+
+Alternatif keyboard: fokuskan area gambar, gerakkan kursor dengan panah, tekan Spasi untuk mulai/akhiri goresan dan Enter untuk selesai. Shift+panah memakai langkah kecil, Esc membatalkan goresan keyboard yang belum selesai. Ctrl/Cmd+Z dan Ctrl/Cmd+Shift+Z mengurungkan/mengulangi goresan saat fokus di area gambar. Area mengikuti ukuran layar; koordinat gambar dan PNG tidak berubah saat resize.
+
+Pembuatan PNG sepenuhnya di browser tanpa dependency baru. Batas: 200 goresan, 20.000 titik, 50 langkah riwayat; raster maksimal 2.000×800 sebelum dipotong, PNG maksimal 5 MB. Goresan satu titik tetap menjadi titik tinta. Input sekunder saat sebuah goresan aktif diabaikan; goresan yang terputus saat pointer dibatalkan disimpan sejauh yang sudah digambar. Gambar kosong tidak dapat diunduh/dipasang. Kegagalan encode/unggahan mempertahankan gambar untuk dicoba kembali. PNG tetap dapat dibuat ketika backend editor belum tersedia; pemasangan ke PDF memerlukan API lokal yang berjalan.
+
+Draf hanya berada di memori tab, tanpa penyimpanan otomatis di browser atau koleksi tanda tangan. Perubahan yang belum diunduh/dipasang memunculkan peringatan sebelum meninggalkan halaman. Menutup panel tidak membuang draf; menutup/memuat ulang tab menghilangkannya. Unduh PNG untuk dipakai lagi. Setelah **Gunakan**, salinan PNG mengikuti lifecycle unggahan editor PDF existing. Hasil adalah gambar tanda tangan, tanpa sertifikat digital.
+
+Verifikasi: build static export dan TypeScript lulus; pemeriksaan geometri/batas renderer, `scripts/test_signature_maker.py`, regresi browser editor PDF existing, dan 35 tes backend PDF editor lulus. Uji memakai goresan/dokumen sintetis pada startup/API sementara, dengan input mouse/sentuh/keyboard, undo/redo/clear, PNG alpha/warna/crop, resize 320–1540, simulasi encode/unggahan gagal, PNG tanpa backend, penerusan nyata dan PDF unduhan yang dirender dengan Poppler. Berkas sumber tetap utuh; tidak ada layanan eksternal atau data pengguna yang dipakai. Backend tidak diubah pada tahap ini sehingga suite backend lengkap tidak diulang. Pena fisik, ponsel fisik, dan browser selain Chrome belum diuji langsung.
+
+### Scan Dokumen
+
+Buka **Dokumen → Scan Dokumen** (`/scan-dokumen/`). Foto diproses lokal tanpa model AI atau layanan pihak ketiga:
+
+1. Pilih satu atau beberapa foto JPG, PNG, atau WebP diam. Pastikan seluruh tepi dokumen terlihat dan tulisan cukup tajam.
+2. Geser titik 1–4 ke sudut **kiri atas, kanan atas, kanan bawah, kiri bawah**. Bisa memakai mouse, sentuhan, tombol panah (Shift memperbesar langkah), atau kolom koordinat. Sudut ditentukan manual; tidak ada deteksi tepi otomatis.
+3. Periksa pratinjau pelurusan. Pilih **Warna asli**, **Abu-abu diperjelas**, atau **Hitam putih**. **Putar hasil** memutar halaman keluaran 90° tanpa mengubah posisi sudut pada foto sumber. **Gunakan seluruh foto** mengembalikan area pilihan ke seluruh gambar.
+4. Pilih setiap halaman untuk mengatur tampilan/sudutnya. Tombol naik/turun menentukan urutan; hapus halaman yang tidak diperlukan.
+5. Tekan **Ekspor PDF**, lalu **Unduh PDF scan**. PDF baru berisi gambar pada 150 DPI, sesuai rasio setiap halaman; bukan ukuran A4 paksa dan belum memiliki lapisan teks OCR. Foto asli tidak ditimpa.
+
+Tombol **Ambil teks di OCR Studio** dan **Tambahkan teks & tanda tangan** membuka alat terkait di tab baru dan memasukkan PDF hasil secara otomatis, maksimal 25 MB. OCR dijalankan setelah pengguna memilih pengaturannya. Untuk kompresi, unduh PDF lalu pilih file tersebut pada **PDF Studio → Kompres PDF**. Hasil yang sudah hilang/kedaluwarsa menampilkan pesan untuk memilih ulang file.
+
+Batas: 10 foto, 25 MB/file, 100 MB total, 20 MP/8.192 piksel per sisi foto, minimal 64 piksel per sisi. Area pilihan minimal 1% foto dan setiap sisi minimal 32 piksel; sudut bersilangan/cekung ditolak. Hasil pelurusan diperkecil bila perlu ke sisi terpanjang 3.000 piksel, maksimal 40 MP total per pekerjaan. PDF/preview maksimal 200 MB dan disk kosong minimal 512 MB. PDF memakai gambar JPEG berkualitas tinggi; hasil bukan salinan piksel tanpa kompresi. Mode hitam putih bisa menghilangkan tulisan tipis/warna; pilih warna atau abu-abu dan periksa hasil sebelum digunakan. Pelurusan tidak memulihkan foto buram atau bagian dokumen yang tidak terfoto. Orientasi EXIF dikoreksi dan transparansi diisi putih.
+
+Pengaturan dan foto sumber untuk **Buka kembali draf scan** hanya berada di memori tab. Gagal mengirim pekerjaan mempertahankan editor; setelah pekerjaan selesai/gagal/dibatalkan, draf dapat dibuka kembali selama tab masih terbuka. **Buang draf scan** membebaskan draf sebelum memilih foto baru. Menutup/memuat ulang tab menghilangkan draf; hasil PDF dan riwayat tetap mengikuti retensi tujuh hari. Salinan unggahan dibersihkan setelah pekerjaan. Ekspor dapat dibatalkan melalui halaman atau pusat pekerjaan.
+
+Tidak ada dependency baru; engine memakai Pillow, NumPy dan ReportLab existing. Regresi: `.venv/Scripts/python.exe -B -m pytest -q -p no:cacheprovider -c apps/api/pyproject.toml apps/api/tests/test_document_scanner.py`; setelah `npm run build`, jalankan `.venv/Scripts/python.exe -B scripts/test_document_scanner.py`. Tes memakai foto sintetis, startup/API asli pada salinan sementara, pemeriksaan PDF unduhan dan perbandingan gambar hasil/pratinjau, render Poppler, alur OCR/editor, pemulihan draf, error, sentuhan/keyboard, dan viewport 320–1540. Tidak memakai berkas pengguna atau layanan produksi. Browser selain Chrome, perangkat mobile fisik dan kesesuaian seluruh persyaratan portal administrasi belum diverifikasi.
+
+### OCR Studio
+
+Buka **Dokumen → OCR Studio** (`/ocr-studio/`). Pilih satu PNG/JPG/WebP diam atau PDF scan biasa, pilih **Indonesia / campuran Inggris** atau **Inggris**, lalu **Mulai OCR**. Untuk PDF, pilih nomor/rentang seperti `1-3,5` dan resolusi 150/200/300 DPI. Opsi putar 0/90/180/270 derajat digunakan jika teks sumber tidak tegak.
+
+Hasil ditampilkan per halaman dengan preview sumber dan editor teks. Gunakan **Simpan koreksi** agar perubahan tersedia setelah reload. **Buang perubahan** kembali ke koreksi tersimpan terakhir; **Pulihkan teks OCR asli** mengembalikan hasil model di editor dan baru diterapkan bila disimpan. Data OCR asli beserta koordinat/skor model tetap terpisah dari koreksi. Jika simpan gagal, teks di editor dipertahankan dan masih bisa diunduh.
+
+**Salin halaman** menyalin teks halaman aktif; **Unduh TXT** mengekspor seluruh halaman hasil beserta perubahan editor saat ini, termasuk yang belum disimpan. **Unduh TXT asli** memberi hasil model awal. Preview diperkecil untuk tampilan; sumber di perangkat tidak ditimpa. Hasil dan koreksi mengikuti retensi pekerjaan tujuh hari. Job dapat dibatalkan; pilih ulang sumber setelah job selesai/gagal karena salinan unggahan sementara dibersihkan.
+
+OCR memakai [EasyOCR](https://github.com/JaidedAI/EasyOCR) 1.7.2 (Apache-2.0), model CRAFT dan recognizer gen2 resmi, dengan `id+en` untuk Indonesia dan `en` untuk Inggris. Bobot diunduh pada pemakaian pertama ke `models/easyocr`, diperiksa integritasnya, lalu digunakan di CPU lokal. Setelah bobot tersedia, OCR tidak memerlukan layanan internet/API berbayar; dokumen tidak dikirim ke penyedia OCR. Unduhan dapat dibatalkan saat chunk diterima; permintaan jaringan yang sedang menunggu data dapat memerlukan waktu sampai timeout.
+
+Batas: 25 MB/file, gambar 20 MP dan 8.192 piksel per sisi, maksimal 20 halaman dipilih per job. PDF input mengikuti validasi PDF Studio (maksimal 200 halaman sumber; file terenkripsi/formulir interaktif belum didukung). Render PDF maksimal 16 MP/halaman dan 80 MP total. Hasil maksimal 100 MB, 200 ribu karakter per halaman dan 2 juta karakter total; sediakan minimal 512 MB disk kosong. Kurangi halaman atau DPI jika batas terlampaui.
+
+Hasil adalah teks biasa; ejaan, urutan kolom, tabel, foto buram/miring, dan tulisan tangan perlu ditinjau. Skor model bukan pengukuran akurasi. Belum ada ekspor PDF searchable, rekonstruksi tabel, atau DOCX pada modul ini.
+
+Tes browser dengan model nyata yang sudah di-cache: `npm run build`, lalu `.venv/Scripts/python.exe -B scripts/test_ocr_studio.py`. Script memakai aplikasi/API dalam salinan sementara pada port terpisah dan gambar/PDF scan sintetis. Ia memeriksa pengenalan nyata, urutan halaman, koreksi/reload, kegagalan simpan, clipboard/TXT, halaman kosong, recovery dan tampilan mobile tanpa menyentuh data pengguna.
 
 ### Transkrip dan unduhan YouTube
 
@@ -86,7 +262,22 @@ API media tetap berada di backend bersama. Fitur analisis keputusan dipisahkan d
 
 Fitur tersedia melalui menu **Riset & Data → Analisis & perbandingan**, route `/decision-support`, dan API `/api/v1/decision-support`. Fitur mendukung kategori yang ditulis pada kolom wajib `category`, sehingga data TWS, laptop, kamera, dan kategori lain tersimpan dan ditampilkan terpisah. CSV menampung harga, rating, spesifikasi dinamis (`spec_*`), dan ulasan. Impor menampilkan preview serta memvalidasi data sebelum disimpan.
 
-Tahap awal menampilkan ringkasan katalog dan perbandingan data, tanpa preferensi/ranking personal. Aspek analisis dapat disesuaikan untuk setiap kategori. Tersedia profil awal laptop, pakaian, tempat tidur, dan TWS, serta aspek umum untuk kategori lain. Model AI aktif setelah pelatihan dan evaluasi pada kategori yang bersangkutan. CSV produk dan hasil ekspor scraper Shopee dapat diimpor di halaman Analisis. Untuk CSV Shopee, lengkapi kategori, merek, dan model produk. Tombol **Lanjut ke Analisis** pada hasil Shopee membuka CSV langsung untuk diperiksa sebelum disimpan. Perbandingan menampilkan hingga tiga produk dengan baris spesifikasi yang selaras, dan tautan sumber dapat dibuka dari detail produk.
+CSV produk dan hasil ekspor scraper Shopee dapat diimpor di halaman Analisis. Untuk CSV Shopee, lengkapi kategori, merek, dan model produk. Tombol **Lanjut ke Analisis** pada hasil Shopee membuka CSV langsung untuk diperiksa sebelum disimpan. Kategori bebas, misalnya laptop, pakaian, atau tempat tidur. Perbandingan menampilkan hingga tiga produk dengan baris spesifikasi yang selaras.
+
+Untuk menganalisis ulasan:
+
+1. Impor CSV, periksa preview, lalu tekan **Simpan data valid**.
+2. Pilih kategori dan tekan **Analisis produk** pada produk yang ingin diperiksa.
+3. Tekan **Analisis otomatis sekarang**. Model pralatih mengelompokkan komentar menjadi positif, negatif, atau netral, tanpa pelabelan maupun pelatihan manual.
+4. Baca jumlah/persentase dan contoh komentar asli, lalu pilih **Unduh hasil CSV** untuk menyimpan prediksi per komentar.
+
+Analisis menggabungkan varian dengan kategori, merek, dan model yang sama. ID ulasan Shopee yang sama dari sumber yang sama dihitung sekali. Penilaian tanpa teks tetap masuk statistik rating, tanpa diberi prediksi sentimen teks. Hasil disimpan setiap batch; tombol **Hentikan** menyelesaikan batch aktif. Tekan **Lanjutkan analisis** untuk memproses komentar tersisa setelah berhenti atau gagal. Menutup detail juga menghentikan pengiriman batch berikutnya.
+
+Model [Indonesian RoBERTa sentiment classifier](https://huggingface.co/w11wo/indonesian-roberta-base-sentiment-classifier), berlisensi MIT, diunduh sekali ke `models/sentiment-roberta` pada pemakaian pertama. Inferensi berjalan di CPU lokal; teks ulasan tidak dikirim ke penyedia model. Model memprediksi sentimen keseluruhan komentar. Akurasi pada dataset pengguna belum diukur tanpa label acuan, dan sentimen saja belum menentukan kecocokan produk dengan kebutuhan pembeli.
+
+### Pelatihan model aspek sendiri (opsional)
+
+Bagian **Pengembangan model sendiri (opsional)** mempertahankan alur anotasi dan pelatihan aspek untuk kebutuhan penelitian lanjutan. Aspek dapat disesuaikan per kategori, dengan profil awal laptop, pakaian, tempat tidur, TWS, serta aspek umum. Alur ini terpisah dari analisis sentimen otomatis di atas.
 
 Siapkan CSV train/eval terpisah dengan kolom `review_text,aspect,sentiment`; labelnya `not_mentioned`, `negative`, `neutral`, atau `positive`. Pisahkan produk eval dari train dan pastikan keempat kelas terwakili.
 

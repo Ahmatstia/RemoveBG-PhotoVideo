@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from removebg.modules.decision_support.application.annotations import annotation_queue, confirm_annotation, export_annotations, update_aspects
+from removebg.modules.decision_support.application.product_sentiment import analyze_product_sentiment, export_product_sentiment, sentiment_report
 from removebg.modules.decision_support.application.csv_import import MAX_CSV_BYTES, parse_csv
 from removebg.modules.decision_support.application.review_analysis import analyze_reviews
 from removebg.modules.decision_support.infrastructure.repository import (
@@ -37,6 +38,35 @@ def product(product_id: int):
     if result is None:
         raise HTTPException(404, "Data pembanding tidak ditemukan.")
     return result
+
+
+@router.get("/products/{product_id}/sentiment")
+def product_sentiment(product_id: int):
+    try:
+        return sentiment_report(product_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.post("/products/{product_id}/sentiment")
+def run_product_sentiment(product_id: int):
+    try:
+        return analyze_product_sentiment(product_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except Exception as error:
+        logger.exception("Product sentiment analysis failed")
+        raise HTTPException(503, "Analisis terhenti. Periksa koneksi saat mengunduh model atau coba lanjutkan. Hasil batch sebelumnya tetap tersimpan.") from error
+
+
+@router.get("/products/{product_id}/sentiment/export")
+def product_sentiment_export(product_id: int):
+    try:
+        data = export_product_sentiment(product_id)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    return Response("\ufeff" + data, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="hasil-sentimen.csv"'})
 
 
 @router.get("/annotations")

@@ -36,3 +36,14 @@ export type AnnotationQueue = {
   category: string; aspects: Record<string, string>; labels: string[];
   total: number; reviewed: number; reviews: AnnotationReview[];
 };
+
+export type SentimentReport = {
+  product: { id: number; category_key: string; brand: string; model: string };
+  total: number; with_text: number; rating_only: number; analyzed: number; pending: number;
+  average_rating: number | null; counts: Record<"positive" | "neutral" | "negative", number>;
+  headline: string; model_id: string; model_version: string;
+  examples: Record<"positive" | "neutral" | "negative", {
+    id: number; text: string; rating: number | null; source_url: string;
+    review_date: string; variant: string; confidence: number;
+  }[]>;
+};

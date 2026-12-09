@@ -9,6 +9,7 @@ import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useRef, use
 import { ToolNavigation, type MediaTool } from "@/components/tool-navigation";
 import { TerminalProcessingView } from "@/components/terminal-processing-view";
 import { TranscriptWorkspace } from "@/components/transcript-workspace";
+import { ToolCatalog } from "@/features/tool-catalog/tool-catalog";
 
 type Feature = MediaTool;
 type Point = { x: number; y: number; keep: boolean };
@@ -356,7 +357,10 @@ export default function Home() {
     setDownloadUrl(url); setMediaCapture(null); setError("");
   }
   function chooseFeature(next: Feature) {
-    if (busy || uploading) return;
+    if (busy || uploading || next === feature) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("tool", next); url.searchParams.delete("job");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setMediaCapture(null);
     if (uploaded) discardUpload(uploaded.id);
@@ -364,6 +368,17 @@ export default function Home() {
     if (transcriptionUpload?.id && !currentJobActive) discardUpload(transcriptionUpload.id);
     setFeature(next); setError(""); setShowResult(false); setUploaded(null); setVideoBatchUploads([]); setPoints([]); setName("");
     setTranscriptionUpload(null);
+  }
+  function openCatalogMedia(next: Feature) {
+    if (busy || uploading || currentJobActive) return;
+    if (next !== feature) chooseFeature(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tool", next); url.searchParams.delete("job"); url.hash = "media-workspace";
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    requestAnimationFrame(() => {
+      const panel = document.getElementById("media-workspace");
+      panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   }
 
   const currentFeature = FEATURES.find((item) => item.id === feature)!;
@@ -377,10 +392,12 @@ export default function Home() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark"><Scissors size={21} strokeWidth={2.3} /></div>
-          <div><p className="brand-name">MyTools</p><p className="brand-caption">Studio lokal untuk pekerjaan media</p></div>
+          <div><h1 className="brand-name">MyTools</h1><p className="brand-caption">Alat lokal untuk kuliah dan pekerjaan</p></div>
         </div>
         <div className="local-status"><span className={"status-dot " + (backendReady ? "" : "offline")} />{gpu || (backendReady ? "Backend lokal" : "Menghubungkan…")}</div>
       </header>
+
+      <ToolCatalog blocked={busy || uploading || currentJobActive} onSelectMedia={openCatalogMedia}/>
 
       <div className="mobile-nav">
         <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
@@ -392,7 +409,7 @@ export default function Home() {
           <div className="sidebar-tip"><strong><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Dijalankan lokal</strong>Hasil tersimpan di cache lokal maksimal 7 hari. Unduh file hanya saat kamu memilihnya.</div>
         </aside>
 
-        <section className="panel">
+        <section className="panel" id="media-workspace" tabIndex={-1} aria-label="Alat media aktif">
           <div className="panel-head">
             <div><h2 className="panel-title">{currentFeature.label}</h2><p className="panel-description">{featureDescription(feature)}</p></div>
             <ChevronRight size={18} color="#a0aaa5" />
@@ -552,6 +569,7 @@ export default function Home() {
                     <>
                       <img className="preview-image" src={fileUrl(files.result)} alt="Hasil foto tanpa latar" />
                       <FileDownload file={files.result} />
+                      {job?.id && <a className="secondary-button" href={`/image-studio/?photo_job=${encodeURIComponent(job.id)}`}><WandSparkles size={15} />Lanjut ke Image Studio</a>}
                     </>
                   ) : feature === "download" && files?.result ? (
                     <>

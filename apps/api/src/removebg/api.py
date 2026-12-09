@@ -1,4 +1,5 @@
 import json
+import io
 import logging
 import os
 import re
@@ -16,8 +17,16 @@ import torch
 import uvicorn
 from fastapi import Request, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+from removebg.application.pdf_studio import MAX_PDF_BYTES, prepare_pdf_upload, run_pdf_studio, validate_pdf_job
+from removebg.application.pdf_editor import MAX_SIGNATURE_BYTES, font_config, font_path, prepare_editor_upload, render_editor_page, run_pdf_editor, validate_pdf_editor_job
+from removebg.application.document_scanner import prepare_scan_upload, render_scan, run_document_scan, validate_scan_job
+from removebg.application.presentation_studio import inspect_recording_upload, run_presentation_studio, validate_presentation_job
+from removebg.application.ocr_studio import run_ocr_studio, validate_ocr_job
+from removebg.application.audio_studio import MAX_AUDIO_BYTES, inspect_audio_upload, run_audio_studio, validate_audio_job
+from removebg.application.video_studio import MAX_VIDEO_STUDIO_BYTES, inspect_video_studio_upload, run_video_studio, validate_video_studio_job
 from removebg.application.service import run_photo, run_video, safe_name
 from removebg.infrastructure import shopee_session
 from removebg.application.shopee_scraping import run_shopee_scrape
@@ -35,6 +44,13 @@ UPLOAD_DIR = OUTPUTS / "uploads"
 MAX_UPLOAD_BYTES = 20 * 1024**3
 MAX_VIDEO_BATCH = 10
 UPLOAD_TYPES = {
+    "presentation": {".webm"},
+    "document-scan": {".png", ".jpg", ".jpeg", ".webp"},
+    "pdf-editor": {".pdf", ".png"},
+    "video-studio": {".mp4", ".mov", ".mkv", ".avi", ".webm"},
+    "audio": {".mp4", ".mov", ".mkv", ".avi", ".webm", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"},
+    "ocr": {".pdf", ".png", ".jpg", ".jpeg", ".webp"},
+    "pdf": {".pdf", ".png", ".jpg", ".jpeg", ".webp"},
     "video": {".mp4", ".mov", ".mkv", ".avi", ".webm"},
     "photo": {".png", ".jpg", ".jpeg", ".webp"},
     "transcription": {".mp4", ".mov", ".mkv", ".avi", ".webm", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"},
@@ -45,6 +61,7 @@ writing_uploads = set()
 next_upload_sweep = 0.0
 media_captures = {}
 state_lock = threading.Lock()
+scan_preview_lock = threading.Lock()
 work_lock = threading.Lock()
 JOB_STORE = OUTPUTS.parent / "jobs.json"
 JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60
@@ -253,10 +270,22 @@ async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
         with path.open("wb") as target:
             while chunk := await file.read(1024 * 1024):
                 total += len(chunk)
-                if total > MAX_UPLOAD_BYTES:
-                    raise HTTPException(413, "Ukuran file maksimal 20 GB.")
+                maximum = (MAX_SIGNATURE_BYTES if suffix == ".png" else MAX_PDF_BYTES) if kind == "pdf-editor" else MAX_PDF_BYTES if kind in {"pdf", "ocr", "document-scan"} else MAX_AUDIO_BYTES if kind == "audio" else MAX_VIDEO_STUDIO_BYTES if kind in {"video-studio", "presentation"} else MAX_UPLOAD_BYTES
+                if total > maximum:
+                    if kind == "pdf-editor":
+                        raise HTTPException(413, "PNG tanda tangan maksimal 5 MB; PDF maksimal 25 MB.")
+                    raise HTTPException(413, "Ukuran file maksimal 25 MB." if kind in {"pdf", "ocr", "document-scan"} else "Ukuran file maksimal 500 MB." if kind in {"audio", "video-studio", "presentation"} else "Ukuran file maksimal 20 GB.")
                 target.write(chunk)
-        if kind == "transcription":
+        if kind in {"pdf", "ocr", "pdf-editor", "document-scan"}:
+            preview_path = UPLOAD_DIR / f"{upload_id}.preview.webp"
+            prepare = prepare_scan_upload if kind == "document-scan" else prepare_editor_upload if kind == "pdf-editor" else prepare_pdf_upload
+            details = await run_in_threadpool(prepare, path, preview_path)
+            uploads[upload_id] = {"kind": kind, "path": path, "preview": preview_path, "filename": Path(file.filename).name, "details": details}
+        elif kind in {"audio", "video-studio", "presentation"}:
+            inspect = inspect_recording_upload if kind == "presentation" else inspect_audio_upload if kind == "audio" else inspect_video_studio_upload
+            details = await run_in_threadpool(inspect, path)
+            uploads[upload_id] = {"kind": kind, "path": path, "preview": path, "filename": Path(file.filename).name, "details": details}
+        elif kind == "transcription":
             details = {"size": total}
             uploads[upload_id] = {"kind": kind, "path": path, "preview": None, "filename": file.filename, "details": details}
         else:
@@ -280,7 +309,46 @@ def upload_preview(upload_id: str):
     item = uploads.get(upload_id)
     if not item or not item.get("preview") or not item["preview"].is_file():
         raise HTTPException(404, "Pratinjau sudah tidak tersedia.")
-    return FileResponse(item["preview"], media_type="image/webp")
+    return FileResponse(item["preview"], media_type=None if item["kind"] in {"audio", "video-studio", "presentation"} else "image/webp")
+
+
+@app.get("/api/pdf-editor/config")
+def editor_configuration():
+    return font_config()
+
+
+@app.post("/api/uploads/{upload_id}/scan-preview")
+def scan_preview(upload_id: str, options: dict):
+    with scan_preview_lock:
+        with state_lock:
+            item = uploads.get(upload_id)
+            if not item or item["kind"] != "document-scan" or not item["path"].is_file():
+                raise HTTPException(404, "Foto scan tidak tersedia. Pilih ulang foto.")
+            details = dict(item["details"])
+            source = io.BytesIO(item["path"].read_bytes())
+        try:
+            with source, render_scan(source, options, details, preview=True) as image:
+                stream = io.BytesIO(); image.save(stream, "PNG")
+                return Response(stream.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
+
+@app.get("/api/pdf-editor/font")
+def editor_font():
+    return FileResponse(font_path(), media_type="font/ttf", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/uploads/{upload_id}/editor-page/{number}")
+def editor_page(upload_id: str, number: int):
+    item = uploads.get(upload_id)
+    if not item or item["kind"] != "pdf-editor" or item["details"]["format"] != "pdf" or not 1 <= number <= item["details"]["pages"]:
+        raise HTTPException(404, "Halaman/sumber editor tidak tersedia. Pilih ulang PDF.")
+    try:
+        data = render_editor_page(item["path"], number - 1)
+    except (ValueError, OSError) as error:
+        raise HTTPException(400, "Pratinjau halaman belum dapat dibuat. Pilih ulang PDF.") from error
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 def release_upload(upload_id, *, worker=False):
@@ -518,6 +586,37 @@ def run_job(job, payload):
                     )
                     files = {"result": register_file(job, "result", result["path"], Path(result["path"]).name, inline=True)}
                     metadata = {"title": result["title"], "size": result["size"]}
+            elif kind in {"audio", "video-studio"}:
+                result = (run_audio_studio if kind == "audio" else run_video_studio)(item, payload, cancel, progress)
+                result_path = result.pop("path")
+                files = {"result": register_file(job, "result", result_path, result_path.name, True)}
+                metadata = result
+            elif kind == "presentation":
+                result = run_presentation_studio([uploads[uid] for uid in payload["upload_ids"]],payload,cancel,progress)
+                path = result.pop("path")
+                files = {"result": register_file(job,"result",path,path.name,True)}
+                metadata = result
+            elif kind == "ocr":
+                result = run_ocr_studio(item, payload, cancel, progress)
+                output_files = result.pop("files")
+                files = {key: register_file(job, key, path, path.name, key.startswith("page_")) for key, path in output_files.items()}
+                metadata = result
+            elif kind in {"pdf-editor", "document-scan"}:
+                worker = run_document_scan if kind == "document-scan" else run_pdf_editor
+                result = worker([uploads[uid] for uid in payload["upload_ids"]], payload, cancel, progress)
+                path, preview = result.pop("path"), result.pop("preview")
+                files = {"result": register_file(job, "result", path, path.name),
+                         "preview": register_file(job, "preview", preview, preview.name, True)}
+                metadata = result
+            elif kind == "pdf":
+                sources = [uploads[uid] for uid in payload["upload_ids"]]
+                result = run_pdf_studio(sources, payload, cancel, progress)
+                result_path = Path(result.pop("path"))
+                preview_path = result.pop("preview")
+                files = {"result": register_file(job, "result", result_path, result_path.name)}
+                if preview_path:
+                    files["preview"] = register_file(job, "preview", preview_path, "preview.png", True)
+                metadata = result
             elif kind == "scraping":
                 url = str(payload.get("url", ""))
                 result = run_shopee_scrape(
@@ -598,9 +697,9 @@ def create_job(payload: str = Form(...)):
     if not isinstance(data, dict):
         raise HTTPException(400, "Data pekerjaan harus berupa objek.")
     kind = data.get("kind")
-    if kind not in {"video", "photo", "transcription", "download", "scraping"}:
+    if kind not in {"video", "photo", "transcription", "download", "scraping", "pdf", "ocr", "audio", "video-studio", "pdf-editor", "document-scan", "presentation"}:
         raise HTTPException(400, "Jenis pekerjaan tidak dikenal.")
-    if "upload_ids" in data and kind != "video":
+    if "upload_ids" in data and kind not in {"video", "pdf", "pdf-editor", "document-scan", "presentation"}:
         raise HTTPException(400, "Batch unggahan hanya tersedia untuk pemrosesan video.")
     if kind == "video" and "upload_ids" in data:
         upload_ids = data["upload_ids"]
@@ -647,6 +746,62 @@ def create_job(payload: str = Form(...)):
         ],
     }
     with state_lock:
+        if kind == "presentation":
+            ids = data.get("upload_ids")
+            if not isinstance(ids,list) or not 1 <= len(ids) <= 2 or any(not isinstance(uid,str) for uid in ids) or len(set(ids))!=len(ids) or data.get("upload_id"):
+                raise HTTPException(400,"Pilih rekaman utama dan opsional satu webcam.")
+            if any(uid not in uploads or uploads[uid]["kind"]!=kind for uid in ids):
+                raise HTTPException(404,"Rekaman sementara tidak tersedia. Coba lagi dari cadangan browser.")
+            try:
+                validate_presentation_job(data,[uploads[uid] for uid in ids])
+            except ValueError as error:
+                raise HTTPException(400,str(error)) from error
+        if kind == "document-scan":
+            ids = data.get("upload_ids")
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or any(not isinstance(uid, str) for uid in ids) or len(set(ids)) != len(ids) or data.get("upload_id"):
+                raise HTTPException(400, "Pilih 1–10 foto dokumen yang berbeda.")
+            if any(uid not in uploads or uploads[uid]["kind"] != kind for uid in ids):
+                raise HTTPException(404, "Foto dokumen tidak tersedia. Pilih ulang foto.")
+            try:
+                validate_scan_job(data, [uploads[uid] for uid in ids])
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+        if kind == "pdf-editor":
+            ids = data.get("upload_ids")
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 2 or any(not isinstance(uid, str) for uid in ids) or len(set(ids)) != len(ids) or data.get("upload_id"):
+                raise HTTPException(400, "Pilih satu PDF dan opsional satu PNG tanda tangan.")
+            if any(uid not in uploads or uploads[uid]["kind"] != kind for uid in ids):
+                raise HTTPException(404, "Sumber editor tidak tersedia. Pilih ulang file.")
+            try:
+                validate_pdf_editor_job(data, [uploads[uid] for uid in ids])
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+        if kind in {"audio", "video-studio"}:
+            uid = data.get("upload_id")
+            if not isinstance(uid, str) or uid not in uploads or uploads[uid]["kind"] != kind:
+                raise HTTPException(404, "Pilih ulang file untuk Audio/Video Studio.")
+            try:
+                (validate_audio_job if kind == "audio" else validate_video_studio_job)(data, uploads[uid])
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+        if kind == "ocr":
+            uid = data.get("upload_id")
+            if not isinstance(uid, str) or uid not in uploads or uploads[uid]["kind"] != "ocr":
+                raise HTTPException(404, "Pilih ulang gambar/PDF untuk OCR.")
+            try:
+                validate_ocr_job(data, uploads[uid])
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+        if kind == "pdf":
+            ids = data.get("upload_ids")
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or any(not isinstance(uid, str) for uid in ids) or len(set(ids)) != len(ids) or data.get("upload_id"):
+                raise HTTPException(400, "Pilih 1–10 file PDF/gambar yang berbeda.")
+            if any(uid not in uploads or uploads[uid]["kind"] != "pdf" for uid in ids):
+                raise HTTPException(404, "File PDF/gambar sudah tidak tersedia. Pilih ulang file.")
+            try:
+                validate_pdf_job(data, [uploads[uid] for uid in ids])
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
         if kind == "scraping" and data.get("use_saved_cookie") is True:
             if data.get("cookie", "").strip():
                 shopee_session.save_cookie_string(data["cookie"])
@@ -740,29 +895,47 @@ def delete_job(job_id: str):
 
 @app.get("/api/jobs/{job_id}/transcript-corrections")
 def get_transcript_corrections(job_id: str):
+    return get_corrections(job_id, "transcription")
+
+
+@app.get("/api/jobs/{job_id}/ocr-corrections")
+def get_ocr_corrections(job_id: str):
+    return get_corrections(job_id, "ocr")
+
+
+def get_corrections(job_id, kind):
     with state_lock:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "Pekerjaan tidak ditemukan.")
-        if job["kind"] != "transcription" or job["state"] != "completed":
-            raise HTTPException(409, "Koreksi tersedia setelah transkrip selesai.")
+        if job["kind"] != kind or job["state"] != "completed":
+            raise HTTPException(409, "Koreksi tersedia setelah pekerjaan yang sesuai selesai.")
         return {"texts": job.get("corrections")}
 
 
 @app.put("/api/jobs/{job_id}/transcript-corrections")
 def save_transcript_corrections(job_id: str, payload: dict):
+    return save_corrections(job_id, payload, "transcription")
+
+
+@app.put("/api/jobs/{job_id}/ocr-corrections")
+def save_ocr_corrections(job_id: str, payload: dict):
+    return save_corrections(job_id, payload, "ocr")
+
+
+def save_corrections(job_id, payload, kind):
     with state_lock:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "Pekerjaan tidak ditemukan.")
-        if job["kind"] != "transcription" or job["state"] != "completed":
-            raise HTTPException(409, "Koreksi hanya dapat disimpan untuk transkrip yang selesai.")
+        if job["kind"] != kind or job["state"] != "completed":
+            raise HTTPException(409, "Koreksi hanya tersedia untuk pekerjaan yang sesuai dan sudah selesai.")
         texts = payload.get("texts")
-        expected = (job.get("result") or {}).get("sentences")
+        expected = (job.get("result") or {}).get("pages" if kind == "ocr" else "sentences")
         if not isinstance(texts, list) or len(texts) != expected or not all(isinstance(text, str) for text in texts):
-            raise HTTPException(400, "Daftar koreksi tidak sesuai dengan jumlah kalimat transkrip.")
-        if any(len(text) > 20_000 for text in texts) or sum(map(len, texts)) > 2_000_000:
-            raise HTTPException(413, "Ukuran koreksi transkrip terlalu besar.")
+            raise HTTPException(400, "Daftar koreksi tidak sesuai dengan jumlah bagian hasil.")
+        if any(len(text) > (200_000 if kind == "ocr" else 20_000) for text in texts) or sum(map(len, texts)) > 2_000_000:
+            raise HTTPException(413, "Ukuran koreksi terlalu besar.")
         previous = job.get("corrections")
         job["corrections"] = texts
         try:

@@ -5,6 +5,7 @@ import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { analyzeReviews as requestReviewAnalysis, commitImport, getModelStatus, getProduct, listCategories, listProducts, loadShopeeCsv, previewImport } from "../api/client";
 import type { Category, ImportPreview, Product, ProductDetail } from "../types";
 import { ToolNavigation } from "@/components/tool-navigation";
+import { SentimentPanel } from "./sentiment-panel";
 import { AnnotationWorkspace } from "./annotation-workspace";
 import "./decision-support.css";
 
@@ -216,7 +217,7 @@ export default function DecisionSupportPage() {
     <main className="pd-page">
     <header className="pd-topbar"><a href="/" className="pd-back"><ArrowLeft size={16} /> Kembali ke MyTools</a><span className="pd-local"><i /> Data tersimpan di komputer ini</span></header>
     <section className="pd-hero">
-      <div><div className="pd-kicker"><Sparkles size={15} /> ANALISIS DATA</div><h1>Bandingkan pilihan berdasarkan data.</h1><p>Impor data dari berbagai kategori, lihat harga, rating, spesifikasi, dan ulasan, lalu bandingkan beberapa pilihan.</p></div>
+      <div><div className="pd-kicker"><Sparkles size={15} /> ANALISIS DATA</div><h1>Pahami ulasan sebelum memilih produk.</h1><p>Impor data, pilih produk, lalu jalankan analisis sentimen otomatis untuk melihat komentar positif, negatif, dan netral.</p></div>
       <div className="pd-hero-mark"><BarChart3 size={28} /><span>Kategori aktif<br /><b>{activeCategory?.name || "Pilih kategori"}</b></span></div>
     </section>
 
@@ -248,6 +249,8 @@ export default function DecisionSupportPage() {
           {categories.map((item) => <option key={item.key} value={item.key}>{item.name} · {item.product_count} data</option>)}
         </select></label>
         <p className="pd-muted">Kategori dibuat dari nilai kolom <code>category</code> pada CSV (huruf kecil, angka, _ atau -). Data laptop, kamera, audio, dan kategori lain tersimpan dan ditampilkan terpisah.</p>
+        <div className="pd-model-status"><span className="pd-model-dot ready" /><div><b>Analisis sentimen otomatis</b><p>Pilih produk pada katalog, buka Analisis produk, lalu tekan Analisis otomatis sekarang. Model bahasa Indonesia sudah dilatih dan berjalan di komputer ini.</p></div></div>
+        <details className="pd-model-note"><summary>Pengembangan model sendiri (opsional)</summary>
         {category ? <div className="pd-model-status">
           <span className={modelReady ? "pd-model-dot ready" : "pd-model-dot"} />
           <div><b>{modelReady ? "Model untuk kategori ini tersedia" : "Siapkan contoh ulasan untuk melatih AI"}</b>
@@ -256,6 +259,7 @@ export default function DecisionSupportPage() {
           {modelReady && <button type="button" className="pd-text-button" disabled={busy} onClick={analyzeReviews}>Analisis ulasan</button>}
         </div> : <p className="pd-muted">Impor data untuk membuat kategori, kemudian siapkan ulasan berlabel.</p>}
         <button type="button" className="pd-primary" disabled={!category || busy} onClick={() => setShowAnnotations((current) => !current)}>{showAnnotations ? "Tutup peninjauan label" : "Tinjau data untuk AI"}</button>
+        </details>
       </section>
     </div>
 
@@ -275,7 +279,7 @@ export default function DecisionSupportPage() {
         <label className="pd-compare-check" title="Pilih untuk perbandingan"><input type="checkbox" aria-label={`Bandingkan ${product.brand} ${product.model} ${product.variant}`} checked={selected.some((item) => item.id === product.id)} onChange={() => toggleCompare(product)} disabled={!selected.some((item) => item.id === product.id) && selected.length >= 3} /><span /></label>
         <div className="pd-product-name"><b>{product.brand} {product.model}</b><small>{product.variant || "Model standar"}</small></div>
         <div className="pd-product-price">{money(product.latest_price, product.currency || "IDR")}<small>{product.review_count} ulasan · rating {product.average_rating ?? "—"}</small></div>
-        <button className="pd-icon-button" onClick={() => openDetail(product.id)} disabled={detailLoading === product.id} aria-busy={detailLoading === product.id} aria-label={`Detail ${product.brand} ${product.model}`}>{detailLoading === product.id ? <LoaderCircle className="spin" size={17} /> : <ChevronDown size={17} />}</button>
+        <div className="pd-product-actions"><button type="button" className="pd-text-button" disabled={detailLoading === product.id} onClick={() => openDetail(product.id)}>Analisis produk</button><button className="pd-icon-button" onClick={() => openDetail(product.id)} disabled={detailLoading === product.id} aria-busy={detailLoading === product.id} aria-label={`Detail ${product.brand} ${product.model}`}>{detailLoading === product.id ? <LoaderCircle className="spin" size={17} /> : <ChevronDown size={17} />}</button></div>
       </article>)}</div> : <div className="pd-empty"><Database size={22} /><b>{search.trim() ? "Tidak ada produk yang cocok." : "Belum ada data di kategori ini"}</b><span>{search.trim() ? "Coba kata pencarian lain." : "Impor CSV untuk mulai membandingkan."}</span></div>}
     </section>
 
@@ -301,6 +305,8 @@ export default function DecisionSupportPage() {
       <button className="pd-modal-close" autoFocus onClick={() => detailDialog.current?.close()}>Tutup</button>
       <h2 id="product-detail-title">{detailRecord.brand} {detailRecord.model}</h2>
       <p className="pd-muted">{detailRecord.variant || "Model standar"}</p>
+      <SentimentPanel productId={detailRecord.id} />
+      <details className="pd-model-note"><summary>Spesifikasi, harga, dan data ulasan</summary>
       <h3>Spesifikasi</h3>
       {Object.keys(detailRecord.specs || {}).length ? <ul>{Object.entries(detailRecord.specs).map(([key, value]) => {
         const source = detailRecord.specification_sources?.find((item) => item.attribute_key === key);
@@ -311,6 +317,7 @@ export default function DecisionSupportPage() {
       {<><h3>Analisis aspek</h3>{detailRecord.aspect_insights?.length ? detailRecord.aspect_insights.map((item, index) => <p key={index}>{categories.find((item) => item.key === detailRecord.category_key)?.aspects[item.aspect_key] || item.aspect_key} · {item.sentiment} ({item.evidence_count} ulasan, confidence {Math.round(item.confidence * 100)}%)</p>) : <p>Belum ada hasil analisis untuk produk ini.</p>}</>}
       <h3>Ulasan terbaru</h3>
       {detailRecord.reviews?.length ? <><p>Menampilkan hingga 100 ulasan terbaru.</p>{detailRecord.reviews.map((review) => <blockquote key={review.id}>{review.text ? `“${review.text}”` : <em>Pembeli memberi rating tanpa komentar teks.</em>}<small><SourceLink url={review.source_url} name={review.source_name} /> · rating {review.rating ?? "—"} · {date(review.review_date)}</small></blockquote>)}</> : <p>Belum ada ulasan.</p>}
+      </details>
     </dialog>}
 
     <footer className="pd-footer">Perbandingan merangkum data yang tersedia; kategori berbeda dapat memakai spesifikasi yang berbeda. Data impor, sumber, dan tanggalnya menjadi dasar analisis.</footer>

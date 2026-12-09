@@ -1,4 +1,4 @@
-import type { Annotation, AnnotationQueue, Category, ImportPreview, ModelStatus, Product, ProductDetail } from "../types";
+import type { Annotation, AnnotationQueue, Category, ImportPreview, ModelStatus, Product, ProductDetail, SentimentReport } from "../types";
 
 import { API, apiFetch } from "@/local-api";
 const ROOT = "/api/v1/decision-support";
@@ -67,3 +67,9 @@ export const saveCategoryAspects = (category: string, aspects: Record<string, st
   });
 
 export const annotationExportUrl = API + ROOT + "/annotations/export";
+
+export const getSentimentReport = (id: number) =>
+  request<SentimentReport>("/products/" + id + "/sentiment", { cache: "no-store" });
+export const analyzeProductSentiment = (id: number) =>
+  request<SentimentReport>("/products/" + id + "/sentiment", { method: "POST" });
+export const sentimentExportUrl = (id: number) => API + ROOT + "/products/" + id + "/sentiment/export";

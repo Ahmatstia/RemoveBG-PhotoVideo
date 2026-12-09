@@ -88,6 +88,10 @@ pyee==13.0.1
     # via playwright
 pygments==2.21.0
     # via pytest
+pypdf==7.2.0
+    # via removebg-local (pyproject.toml)
+pypdfium2==5.15.2
+    # via removebg-local (pyproject.toml)
 pytest==9.1.1
     # via removebg-local (pyproject.toml)
 python-multipart==0.0.32
@@ -150,3 +154,29 @@ yt-dlp==2026.10.26
     # via removebg-local (pyproject.toml)
 yt-dlp-ejs==0.8.0
     # via removebg-local (pyproject.toml)
+
+# OCR Studio additions; existing CUDA/runtime pins intentionally preserved.
+easyocr==1.7.2
+    # via easyocr / OCR Studio
+imageio==2.38.2
+    # via easyocr / OCR Studio
+lazy-loader==0.6
+    # via easyocr / OCR Studio
+ninja==1.13.2
+    # via easyocr / OCR Studio
+opencv-python-headless==5.1.0.95
+    # via easyocr / OCR Studio
+pyclipper==1.4.0
+    # via easyocr / OCR Studio
+python-bidi==0.6.12
+    # via easyocr / OCR Studio
+scikit-image==0.26.0
+    # via easyocr / OCR Studio
+scipy==1.17.1
+    # via easyocr / OCR Studio
+shapely==2.2.0
+    # via easyocr / OCR Studio
+tifffile==2026.3.3
+    # via easyocr / OCR Studio
+reportlab==4.4.9
+    # PDF text/signature overlays; compatible with the pinned Pillow and CUDA stack

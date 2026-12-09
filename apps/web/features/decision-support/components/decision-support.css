@@ -74,3 +74,24 @@
 .pd-review-toggle input { accent-color: var(--accent); margin-top: 4px; }
 .pd-annotation nav { display: flex; gap: 10px; margin-top: 12px; }
 @media (max-width: 700px) { .pd-annotation-grid { grid-template-columns: 1fr; }.pd-review-list { max-height: 240px; overflow: auto; } }
+
+.pd-product-actions { display: flex; justify-content: flex-end; align-items: center; gap: 5px; }
+.pd-product { grid-template-columns: 22px minmax(120px,1fr) minmax(145px,auto) auto; }
+.pd-sentiment { margin: 18px 0; }
+.pd-sentiment .pd-section-title h3 { margin: 0; font-size: 17px; }
+.pd-sentiment-coverage { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0; font-size: 12px; color: var(--muted); }
+.pd-sentiment-headline { font-weight: 650; }
+.pd-sentiment-counts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; margin: 15px 0; }
+.pd-sentiment-count { display: grid; gap: 5px; padding: 14px 10px; border: 1px solid var(--border); border-top: 3px solid #8b9691; border-radius: 9px; background: #fafcfb; }
+.pd-sentiment-count.positive { border-top-color: #149a78; }.pd-sentiment-count.negative { border-top-color: #c26750; }
+.pd-sentiment-count b { font-size: 24px; }.pd-sentiment-count span { font-size: 12px; }.pd-sentiment-count small { font-size: 10px; line-height: 1.4; color: var(--muted); }
+.pd-sentiment-examples h4 { margin: 18px 0 8px; font-size: 13px; }
+.pd-sentiment-examples blockquote p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 6px; }
+.pd-sentiment-examples a { font-size: 11px; }
+.pd-model-note { margin: 15px 0; font-size: 12px; line-height: 1.6; }
+.pd-model-note summary { cursor: pointer; color: var(--accent-dark); font-weight: 650; }
+@media (max-width: 640px) {
+  .pd-product { grid-template-columns: 20px minmax(0,1fr) 100px; }
+  .pd-product-actions { grid-column: 2 / -1; }
+  .pd-sentiment-counts { gap: 5px; }.pd-sentiment-count { padding: 11px 7px; }
+}

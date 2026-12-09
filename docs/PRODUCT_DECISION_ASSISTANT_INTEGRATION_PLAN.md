@@ -28,8 +28,9 @@ ml/
 - CSV category values define the catalog categories, allowing products with different specifications to remain separate.
 - SQLite stores imported source observations locally. CSV import validates and previews rows before committing them.
 - The initial UI supports catalog analysis and evidence comparison; preference-based ranking is deferred until category-specific criteria are defined.
-- IndoBERT inference currently uses a TWS aspect taxonomy only. Other categories need their own labeled data and model before AI analysis is enabled.
-- Data collection currently uses user-provided CSV. Scraping requires a selected source and review of its allowed access and terms.
+- Overall review sentiment uses a pretrained Indonesian RoBERTa classifier and groups variants of the same category/brand/model. It does not require custom training; measured accuracy on user data still requires labeled evaluation.
+- Optional aspect analysis uses configurable category aspects and a separately trained compatible model. It must not be confused with the ready-to-use overall sentiment classifier.
+- Data collection supports user-provided CSV and the existing Shopee scraper, including its CSV-to-catalog handoff. Preserve source identity, session privacy, partial-result exports, and allowed-access boundaries.
 
 ## Current entry points
 
