@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowDownToLine, AudioLines, Check, ChevronRight, Clapperboard, ExternalLink, FileText,
+  ArrowDownToLine, ArrowLeft, AudioLines, Check, ChevronRight, Clapperboard, ExternalLink, FileText,
   LoaderCircle, LockKeyhole, Monitor, MousePointer2, Scissors,
   ShieldCheck, Sparkles, Terminal, Upload, WandSparkles, X,
 } from "lucide-react";
@@ -94,7 +94,8 @@ async function uploadMediaFile(file: File, kind: string, onProgress: (loaded: nu
 
 export default function Home() {
   const replacementInput = useRef<HTMLInputElement>(null);
-  const [feature, setFeature] = useState<Feature>("video");
+  const [activeTool, setActiveTool] = useState<Feature | null>(null);
+  const feature: Feature = activeTool ?? "video";
   const [gpu, setGpu] = useState<string | null>(null);
   const [languages, setLanguages] = useState<string[]>(["Auto"]);
   const [uploaded, setUploaded] = useState<Uploaded | null>(null);
@@ -124,14 +125,24 @@ export default function Home() {
   const [captureElapsed, setCaptureElapsed] = useState(0);
 
   useEffect(() => {
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      const requestedTool = params.get("tool") as Feature | null;
+      if (FEATURES.some((item) => item.id === requestedTool)) {
+        setActiveTool(requestedTool!);
+      } else if (!params.get("job")) {
+        setActiveTool(null);
+      }
+    };
+    syncFromLocation();
+    window.addEventListener("popstate", syncFromLocation);
+
     const params = new URLSearchParams(window.location.search);
-    const requestedTool = params.get("tool") as Feature | null;
-    if (FEATURES.some((item) => item.id === requestedTool)) setFeature(requestedTool!);
     const requestedJob = params.get("job");
     if (requestedJob) {
       apiFetch(API + "/api/jobs/" + requestedJob, { cache: "no-store" }).then(responseJson).then((restored: Job) => {
         if (FEATURES.some((item) => item.id === restored.kind)) {
-          setFeature(restored.kind);
+          setActiveTool(restored.kind);
           setJob(restored);
           setShowResult(false);
         }
@@ -139,6 +150,7 @@ export default function Home() {
     }
     apiFetch(API + "/api/health").then(responseJson).then((data) => { setGpu(data.gpu); setBackendReady(true); }).catch(() => setBackendReady(false));
     apiFetch(API + "/api/languages").then(responseJson).then((data) => setLanguages(data.languages)).catch(() => {});
+    return () => window.removeEventListener("popstate", syncFromLocation);
   }, []);
 
   useEffect(() => {
@@ -356,29 +368,39 @@ export default function Home() {
     if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setDownloadUrl(url); setMediaCapture(null); setError("");
   }
-  function chooseFeature(next: Feature) {
-    if (busy || uploading || next === feature) return;
+  function chooseFeature(next: Feature, pushHistory = false) {
+    if (busy || uploading) return;
+    if (activeTool === next) return;
     const url = new URL(window.location.href);
-    url.searchParams.set("tool", next); url.searchParams.delete("job");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    url.searchParams.set("tool", next); url.searchParams.delete("job"); url.hash = "";
+    if (pushHistory) window.history.pushState(null, "", url.pathname + url.search);
+    else window.history.replaceState(null, "", url.pathname + url.search);
     if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setMediaCapture(null);
     if (uploaded) discardUpload(uploaded.id);
     videoBatchUploads.forEach((item) => discardUpload(item.id));
     if (transcriptionUpload?.id && !currentJobActive) discardUpload(transcriptionUpload.id);
-    setFeature(next); setError(""); setShowResult(false); setUploaded(null); setVideoBatchUploads([]); setPoints([]); setName("");
+    setActiveTool(next); setError(""); setShowResult(false); setUploaded(null); setVideoBatchUploads([]); setPoints([]); setName("");
     setTranscriptionUpload(null);
   }
   function openCatalogMedia(next: Feature) {
     if (busy || uploading || currentJobActive) return;
-    if (next !== feature) chooseFeature(next);
-    const url = new URL(window.location.href);
-    url.searchParams.set("tool", next); url.searchParams.delete("job"); url.hash = "media-workspace";
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    chooseFeature(next, true);
     requestAnimationFrame(() => {
-      const panel = document.getElementById("media-workspace");
-      panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: "start", behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
+      document.getElementById("media-workspace")?.focus({ preventScroll: true });
     });
+  }
+  function returnHome() {
+    if (busy || uploading || currentJobActive) return;
+    if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
+    setMediaCapture(null);
+    if (uploaded) discardUpload(uploaded.id);
+    videoBatchUploads.forEach((item) => discardUpload(item.id));
+    if (transcriptionUpload?.id) discardUpload(transcriptionUpload.id);
+    setActiveTool(null); setJob(null); setError(""); setShowResult(false); setUploaded(null); setVideoBatchUploads([]); setPoints([]); setName("");
+    setTranscriptionUpload(null);
+    window.history.pushState(null, "", "/");
   }
 
   const currentFeature = FEATURES.find((item) => item.id === feature)!;
@@ -397,23 +419,28 @@ export default function Home() {
         <div className="local-status"><span className={"status-dot " + (backendReady ? "" : "offline")} />{gpu || (backendReady ? "Backend lokal" : "Menghubungkan…")}</div>
       </header>
 
-      <ToolCatalog blocked={busy || uploading || currentJobActive} onSelectMedia={openCatalogMedia}/>
+      {activeTool === null ? (
+        <ToolCatalog blocked={busy || uploading || currentJobActive} onSelectMedia={openCatalogMedia} />
+      ) : <>
+        <button type="button" className="back-to-home" disabled={busy || uploading || currentJobActive} onClick={returnHome}>
+          <ArrowLeft size={15} /> Kembali ke MyTools
+        </button>
 
-      <div className="mobile-nav">
-        <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
-      </div>
-
-      <div className="workspace">
-        <aside className="sidebar">
+        <div className="mobile-nav">
           <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
-          <div className="sidebar-tip"><strong><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Dijalankan lokal</strong>Hasil tersimpan di cache lokal maksimal 7 hari. Unduh file hanya saat kamu memilihnya.</div>
-        </aside>
+        </div>
 
-        <section className="panel" id="media-workspace" tabIndex={-1} aria-label="Alat media aktif">
-          <div className="panel-head">
-            <div><h2 className="panel-title">{currentFeature.label}</h2><p className="panel-description">{featureDescription(feature)}</p></div>
-            <ChevronRight size={18} color="#a0aaa5" />
-          </div>
+        <div className="workspace">
+          <aside className="sidebar">
+            <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
+            <div className="sidebar-tip"><strong><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Dijalankan lokal</strong>Hasil tersimpan di cache lokal maksimal 7 hari. Unduh file hanya saat kamu memilihnya.</div>
+          </aside>
+
+          <section className="panel" id="media-workspace" tabIndex={-1} aria-label="Alat media aktif">
+            <div className="panel-head">
+              <div><h2 className="panel-title">{currentFeature.label}</h2><p className="panel-description">{featureDescription(feature)}</p></div>
+              <ChevronRight size={18} color="#a0aaa5" />
+            </div>
 
           <form onSubmit={startJob} className="panel-body">
             <div className="form-column">
@@ -613,8 +640,9 @@ export default function Home() {
               )}
             </div>
           </form>
-        </section>
-      </div>
+          </section>
+        </div>
+      </>}
       <footer className="footer">MYTOOLS · WORKSPACE LOKAL PRIBADI</footer>
     </main>
   );

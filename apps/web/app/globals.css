@@ -41,6 +41,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .local-status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: rgba(255,255,255,.7); color: var(--muted); font-size: 12px; white-space: nowrap; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #24a47c; box-shadow: 0 0 0 3px #24a47c1d; }
 .status-dot.offline { background: #db8b4c; box-shadow: 0 0 0 3px #db8b4c1d; }
+.back-to-home { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 18px; padding: 0; border: 0; background: transparent; color: var(--accent-dark); font-size: 12px; font-weight: 600; }
+.back-to-home:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 
 .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 9px 2px 24px; }
 .eyebrow { display: inline-flex; align-items: center; gap: 7px; color: var(--accent-dark); font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
