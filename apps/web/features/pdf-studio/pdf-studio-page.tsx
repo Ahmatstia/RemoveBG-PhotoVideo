@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowUp, Download, FileText, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, FileText, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { API, apiFetch } from "@/local-api";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import "./pdf-studio.css";
 
 const TOOLS = [
@@ -139,26 +139,48 @@ export default function PdfStudioPage() {
     finally { setStarting(false); }
   }
 
-  return <div className="ps-shell">
-    <header className="ps-top"><a href="/"><ArrowLeft size={15} />Kembali ke MyTools</a><span><ShieldCheck size={15} />Pemrosesan lokal di PC ini</span></header>
-    <div className="mobile-nav"><ToolNavigation activeTool="pdf-studio" /></div>
-    <div className="ps-layout"><aside className="sidebar"><ToolNavigation activeTool="pdf-studio" /><div className="sidebar-tip"><strong>Dokumen tetap lokal</strong>File diproses oleh aplikasi di PC ini. Hasil mengikuti retensi pekerjaan tujuh hari.</div></aside>
-      <main className="ps-main"><header className="ps-heading"><h1>PDF Studio</h1><p>Rapikan dokumen, atur halaman, dan ubah format. Pilih alat, tambahkan file, lalu periksa hasilnya.</p></header>
-        <nav className="ps-tools" aria-label="Alat PDF"><a className="ps-editor-link" href="/pdf-studio/editor/?draw_signature=1#buat-tanda-tangan"><b>Buat tanda tangan</b><span>Gambar dengan mouse/jari, unduh PNG transparan.</span></a><a className="ps-editor-link" href="/pdf-studio/editor/"><b>Isi & tanda tangan</b><span>Tambahkan teks, tanggal, dan PNG tanda tangan.</span></a>{TOOLS.map(([key, label, description]) => <button key={key} type="button" aria-pressed={operation === key} disabled={busy} onClick={() => selectTool(key)}><b>{label}</b><span>{description}</span></button>)}</nav>
+  return (
+    <StudioShell
+      activeTool="pdf-studio"
+      category="Dokumen"
+      title="PDF Studio"
+      description="Rapikan dokumen, atur halaman, dan ubah format. Pilih alat, tambahkan file, lalu periksa hasilnya."
+      actions={
+        <>
+          <a className="secondary-button" href="/pdf-studio/editor/?draw_signature=1#buat-tanda-tangan">
+            Buat tanda tangan
+          </a>
+          <a className="secondary-button" href="/pdf-studio/editor/">
+            Isi &amp; tanda tangan
+          </a>
+        </>
+      }
+    >
+      <div className="ps-main">
+        <nav className="ps-tools" aria-label="Alat PDF">
+          {TOOLS.map(([key, label, description]) => (
+            <button key={key} type="button" aria-pressed={operation === key} disabled={busy} onClick={() => selectTool(key)}>
+              <b>{label}</b>
+              <span>{description}</span>
+            </button>
+          ))}
+        </nav>
         <div className="ps-workspace">
           <section className="ps-input" aria-labelledby="pdf-input-title"><h2 id="pdf-input-title">{tool[1]}</h2><p>{tool[2]}</p>
             <label className="ps-upload"><Upload size={22} /><b>{many ? "Pilih file atau tambahkan lagi" : "Pilih satu PDF"}</b><span>{operation === "images-to-pdf" ? "JPG, PNG, WebP; transparansi menjadi putih" : "PDF biasa tanpa password atau formulir interaktif"}</span><input ref={picker} aria-label="Pilih file PDF Studio" type="file" disabled={busy} multiple={many} accept={operation === "images-to-pdf" ? ".jpg,.jpeg,.png,.webp" : ".pdf"} onChange={(event) => { void upload(event.target.files); event.target.value = ""; }} /></label>
             <p className="ps-limit">Maks. 25 MB/file, 100 MB total, 10 file, dan 200 halaman/job. Gambar maks. 20 MP.</p>
             {uploading && <p role="status">{uploading}</p>}
             <ol className="ps-files">{files.map((file, index) => <li key={file.id}><img src={API + file.preview_url} alt={`Preview ${file.filename}`} /><div><b>{file.filename}</b><span>{file.details.pages} halaman · {size(file.details.size)}</span></div><div className="ps-file-actions"><button aria-label={`Naikkan ${file.filename}`} disabled={busy || !index} onClick={() => move(index, -1)}><ArrowUp size={14} /></button><button aria-label={`Turunkan ${file.filename}`} disabled={busy || index === files.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button><button aria-label={`Hapus ${file.filename}`} disabled={busy} onClick={() => remove(index)}><Trash2 size={14} /></button></div></li>)}</ol>
-            <fieldset disabled={busy} className="ps-options"><legend>Pengaturan</legend>
-              {selectedPages && <label>{operation === "split" ? "Rentang bagian" : operation === "organize" ? "Urutan halaman" : operation === "delete" ? "Halaman yang dihapus" : "Pilihan halaman"}<input value={pages} onChange={(event) => setPages(event.target.value)} maxLength={2000} placeholder={operation === "organize" ? "3,1,2" : "1-3,5,7"} /><small>{operation === "split" ? "Setiap bagian dipisahkan koma, misalnya 1-3,4-6. Kosongkan untuk satu file per halaman." : operation === "organize" ? "Tuliskan seluruh halaman tepat sekali sesuai urutan baru. Kosong = urutan asli." : operation === "delete" ? "Isi nomor/rentang yang dihapus; minimal satu halaman harus tersisa." : "Nomor halaman mulai dari 1. Kosong = semua halaman."}</small></label>}
-              {operation === "organize" && files.length === 1 && <button type="button" className="secondary-button" onClick={() => setPages(Array.from({ length: files[0].details.pages }, (_, index) => files[0].details.pages - index).join(","))}>Balik urutan halaman</button>}
-              {operation === "rotate" && <label>Putaran<select value={rotation} onChange={(event) => setRotation(Number(event.target.value))}><option value={90}>90° searah jarum jam</option><option value={180}>180°</option><option value={270}>270° searah jarum jam</option></select></label>}
-              {operation === "compress" && <label>Mode kompresi<select value={compression} onChange={(event) => setCompression(event.target.value)}><option value="lossless">Tanpa penurunan kualitas gambar</option><option value="balanced">Seimbang — turunkan kualitas gambar tertentu</option></select><small>Teks tetap berupa teks. Hasil bergantung pada isi PDF; jika optimasi lebih besar, file asli diberikan.</small></label>}
-              {operation === "images-to-pdf" && <p>Satu gambar per halaman, urutan mengikuti daftar file. Orientasi foto dikoreksi; area transparan diisi putih.</p>}
-              {operation === "pdf-to-images" && <><label>Format gambar<select value={imageFormat} onChange={(event) => setImageFormat(event.target.value)}><option value="png">PNG</option><option value="jpg">JPG</option></select></label><label>Resolusi<select value={dpi} onChange={(event) => setDpi(Number(event.target.value))}>{[72, 120, 150, 200].map((value) => <option key={value} value={value}>{value} DPI</option>)}</select><small>Maks. 16 MP/halaman dan 80 MP total render. Pilih sebagian halaman atau turunkan DPI untuk dokumen besar.</small></label></>}
-            </fieldset>
+            {operation !== "merge" && (
+              <fieldset disabled={busy} className="ps-options"><legend>Pengaturan</legend>
+                {selectedPages && <label>{operation === "split" ? "Rentang bagian" : operation === "organize" ? "Urutan halaman" : operation === "delete" ? "Halaman yang dihapus" : "Pilihan halaman"}<input value={pages} onChange={(event) => setPages(event.target.value)} maxLength={2000} placeholder={operation === "organize" ? "3,1,2" : "1-3,5,7"} /><small>{operation === "split" ? "Setiap bagian dipisahkan koma, misalnya 1-3,4-6. Kosongkan untuk satu file per halaman." : operation === "organize" ? "Tuliskan seluruh halaman tepat sekali sesuai urutan baru. Kosong = urutan asli." : operation === "delete" ? "Isi nomor/rentang yang dihapus; minimal satu halaman harus tersisa." : "Nomor halaman mulai dari 1. Kosong = semua halaman."}</small></label>}
+                {operation === "organize" && files.length === 1 && <button type="button" className="secondary-button" onClick={() => setPages(Array.from({ length: files[0].details.pages }, (_, index) => files[0].details.pages - index).join(","))}>Balik urutan halaman</button>}
+                {operation === "rotate" && <label>Putaran<select value={rotation} onChange={(event) => setRotation(Number(event.target.value))}><option value={90}>90° searah jarum jam</option><option value={180}>180°</option><option value={270}>270° searah jarum jam</option></select></label>}
+                {operation === "compress" && <label>Mode kompresi<select value={compression} onChange={(event) => setCompression(event.target.value)}><option value="lossless">Tanpa penurunan kualitas gambar</option><option value="balanced">Seimbang — turunkan kualitas gambar tertentu</option></select><small>Teks tetap berupa teks. Hasil bergantung pada isi PDF; jika optimasi lebih besar, file asli diberikan.</small></label>}
+                {operation === "images-to-pdf" && <p>Satu gambar per halaman, urutan mengikuti daftar file. Orientasi foto dikoreksi; area transparan diisi putih.</p>}
+                {operation === "pdf-to-images" && <><label>Format gambar<select value={imageFormat} onChange={(event) => setImageFormat(event.target.value)}><option value="png">PNG</option><option value="jpg">JPG</option></select></label><label>Resolusi<select value={dpi} onChange={(event) => setDpi(Number(event.target.value))}>{[72, 120, 150, 200].map((value) => <option key={value} value={value}>{value} DPI</option>)}</select><small>Maks. 16 MP/halaman dan 80 MP total render. Pilih sebagian halaman atau turunkan DPI untuk dokumen besar.</small></label></>}
+              </fieldset>
+            )}
             <button type="button" className="primary-button" disabled={busy || !files.length} onClick={() => void start()}><FileText size={16} />{starting ? "Menyiapkan…" : "Proses " + tool[1]}</button>
             {error && <p className="ps-error" role="alert">{error}</p>}
           </section>
@@ -177,7 +199,7 @@ export default function PdfStudioPage() {
             <p className="ps-footnote">Perubahan dapat memengaruhi bookmark, lampiran, atau fitur PDF khusus. Dokumen terkunci dan formulir/tanda tangan digital belum didukung. PDF ke Word/Excel, OCR, dan pengeditan isi teks belum termasuk alat ini.</p>
           </section>
         </div>
-      </main>
-    </div>
-  </div>;
+      </div>
+    </StudioShell>
+  );
 }

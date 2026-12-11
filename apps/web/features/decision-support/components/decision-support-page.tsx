@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, BarChart3, Check, ChevronDown, Database, FileUp, LoaderCircle, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Database, Download, FileUp, LoaderCircle } from "lucide-react";
 import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { analyzeReviews as requestReviewAnalysis, commitImport, getModelStatus, getProduct, listCategories, listProducts, loadShopeeCsv, previewImport } from "../api/client";
 import type { Category, ImportPreview, Product, ProductDetail } from "../types";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import { SentimentPanel } from "./sentiment-panel";
 import { AnnotationWorkspace } from "./annotation-workspace";
 import "./decision-support.css";
@@ -211,19 +211,23 @@ export default function DecisionSupportPage() {
   const activeCategory = categories.find((item) => item.key === category);
   const detailRecord = detail;
 
-  return <div className="pd-workspace">
-    <aside className="sidebar pd-sidebar"><ToolNavigation activeTool="decision-support" /><div className="sidebar-tip"><strong><Database size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Riset &amp; Data</strong>Impor data yang boleh kamu gunakan, lalu bandingkan hasilnya.</div></aside>
-    <div className="pd-mobile-nav"><ToolNavigation activeTool="decision-support" /></div>
-    <main className="pd-page">
-    <header className="pd-topbar"><a href="/" className="pd-back"><ArrowLeft size={16} /> Kembali ke MyTools</a><span className="pd-local"><i /> Data tersimpan di komputer ini</span></header>
-    <section className="pd-hero">
-      <div><div className="pd-kicker"><Sparkles size={15} /> ANALISIS DATA</div><h1>Pahami ulasan sebelum memilih produk.</h1><p>Impor data, pilih produk, lalu jalankan analisis sentimen otomatis untuk melihat komentar positif, negatif, dan netral.</p></div>
-      <div className="pd-hero-mark"><BarChart3 size={28} /><span>Kategori aktif<br /><b>{activeCategory?.name || "Pilih kategori"}</b></span></div>
-    </section>
-
+  return (
+    <StudioShell
+      activeTool="decision-support"
+      category="Riset & Data"
+      title="Analisis & perbandingan"
+      description="Impor data produk, pilih produk untuk analisis sentimen otomatis, lalu bandingkan spesifikasi dan ulasannya."
+      maxWidth="wide"
+      actions={
+        <button className="secondary-button" type="button" onClick={downloadTemplate}>
+          <Download size={15} /> Unduh template CSV
+        </button>
+      }
+    >
+      <div className="pd-page">
     <div className="pd-grid">
       <section className="pd-panel pd-import">
-        <div className="pd-section-title"><div><span className="pd-step">01</span><h2>Masukkan data produk</h2></div><button className="pd-text-button" type="button" onClick={downloadTemplate}>Unduh template CSV</button></div>
+        <div className="pd-section-title"><div><span className="pd-step">01</span><h2>Masukkan data produk</h2></div></div>
         <p className="pd-muted">Tambahkan data dari kategori apa pun. Satu baris berisi satu produk dan observasi harga, spesifikasi, atau ulasan; data tersimpan lokal.</p>
         <fieldset className="pd-identity" disabled={busy}><legend>Identitas produk untuk CSV Shopee</legend>
           <p className="pd-muted">Lengkapi ketiga kolom untuk CSV Shopee. Gunakan kategori seperti kamera atau tws. Identitas pada CSV umum dibaca langsung dari file.</p>
@@ -264,7 +268,7 @@ export default function DecisionSupportPage() {
     </div>
 
     {showAnnotations && category && <AnnotationWorkspace category={category} />}
-    {busy && <div className="pd-processing-status" role="status" aria-live="polite"><LoaderCircle size={17} className="spin" /><div><b>{busyMessage}</b><span>Permintaan masih berjalan · {busyStartedAt ? `${Math.floor((now - busyStartedAt) / 60000).toString().padStart(2, "0")}:${Math.floor((now - busyStartedAt) / 1000 % 60).toString().padStart(2, "0")}` : "00:00"}</span></div><i /></div>}
+    {busy && <div className="pd-processing-status" role="status" aria-live="polite"><LoaderCircle size={17} className="spin" /><div><b>{busyMessage}</b><span>Permintaan masih berjalan · {busyStartedAt ? `${Math.floor((now - busyStartedAt) / 60000).toString().padStart(2, "0")}:${Math.floor((now - busyStartedAt) / 1000 % 60).toString().padStart(2, "0")}` : "00:00"}</span></div></div>}
     {message && <div className="pd-notice" role="status"><Check size={16} />{message}</div>}{error && <div className="pd-error" role="alert">{error}</div>}
 
     <section className="pd-panel pd-catalog">
@@ -320,7 +324,8 @@ export default function DecisionSupportPage() {
       </details>
     </dialog>}
 
-    <footer className="pd-footer">Perbandingan merangkum data yang tersedia; kategori berbeda dapat memakai spesifikasi yang berbeda. Data impor, sumber, dan tanggalnya menjadi dasar analisis.</footer>
-    </main>
-  </div>;
+    <p className="pd-footer">Perbandingan merangkum data yang tersedia; kategori berbeda dapat memakai spesifikasi yang berbeda. Data impor, sumber, dan tanggalnya menjadi dasar analisis.</p>
+      </div>
+    </StudioShell>
+  );
 }

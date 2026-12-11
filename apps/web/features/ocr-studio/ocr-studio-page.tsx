@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowLeft, Copy, Download, FileSearch, Save, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { Copy, Download, FileSearch, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { API } from "@/local-api";
 import { scanResultFile } from "@/features/document-scanner/scan-result";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import { ApiError, loadOcrDocument, type OcrDocument, type OcrJob, type OcrUpload, request } from "./api";
 import "./ocr-studio.css";
 
@@ -157,11 +157,14 @@ export default function OcrStudioPage() {
     } catch { setError("Teks belum dapat disalin. Gunakan Unduh TXT atau salin dari editor."); }
   }
 
-  return <div className="oc-shell">
-    <header className="oc-top"><a href="/"><ArrowLeft size={15} />Kembali ke MyTools</a><span><ShieldCheck size={15} />OCR lokal, tanpa API berbayar</span></header>
-    <div className="mobile-nav"><ToolNavigation activeTool="ocr-studio" /></div>
-    <div className="oc-layout"><aside className="sidebar"><ToolNavigation activeTool="ocr-studio" /><div className="sidebar-tip"><strong>Periksa sebelum dipakai</strong>OCR membantu menyalin teks. Bandingkan dengan sumber dan koreksi ejaan atau urutan baca yang keliru.</div></aside>
-      <main className="oc-main"><header className="oc-heading"><h1>OCR Studio</h1><p>Ambil teks dari screenshot, foto dokumen, atau PDF scan. Baca sumber dan hasilnya berdampingan.</p></header>
+  return (
+    <StudioShell
+      activeTool="ocr-studio"
+      category="Dokumen"
+      title="OCR Studio"
+      description="Ambil teks dari screenshot, foto dokumen, atau PDF scan. Baca sumber dan hasilnya berdampingan."
+    >
+      <div className="oc-main">
         <section className="oc-controls" aria-labelledby="ocr-source-title"><div className="oc-file-section"><h2 id="ocr-source-title">Sumber dokumen</h2><label className="oc-upload"><Upload size={20} /><b>{uploaded ? "Ganti sumber" : "Pilih gambar atau PDF"}</b><span>PNG, JPG, WebP diam, PDF biasa · Maks. 25 MB</span><input type="file" aria-label="Pilih sumber OCR" accept=".png,.jpg,.jpeg,.webp,.pdf" disabled={blocked} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} /></label>
           {uploaded && <div className="oc-source-meta"><img src={API + uploaded.preview_url} alt="Preview sumber unggahan" /><div><b>{uploaded.filename}</b><span>{uploaded.details.pages} halaman · {(uploaded.details.size / 1048576).toFixed(2)} MB</span></div><button type="button" aria-label="Hapus sumber OCR" disabled={blocked} onClick={() => { discard(staged.current); staged.current = null; setUploaded(null); setError(""); }}><Trash2 size={15} /></button></div>}
           <p className="oc-limit">Satu file; maks. 20 halaman OCR per job. Gambar maks. 20 MP/8.192 px per sisi. PDF terkunci/formulir interaktif belum didukung.</p>
@@ -185,6 +188,7 @@ export default function OcrStudioPage() {
             </div></div><p className="oc-footnote">Hasil berupa teks biasa, bukan rekonstruksi tata letak. Tabel, beberapa kolom, ejaan dan tulisan tangan bisa keliru. Teks asli tetap terpisah; simpan koreksi agar tersedia setelah reload. Ekspor TXT memakai isi editor saat ini, termasuk perubahan yang belum tersimpan. Hasil/riwayat mengikuti retensi tujuh hari.</p>
         </section>}
         {!data && !active && !loadingResult && <section className="oc-empty"><FileSearch size={38} strokeWidth={1} /><h2>Dari gambar menjadi teks yang bisa dipakai.</h2><p>Pilih sumber yang tajam dan tegak. Setelah OCR selesai, bandingkan tiap halaman, koreksi hasilnya, lalu salin atau unduh TXT.</p></section>}
-      </main></div>
-  </div>;
+      </div>
+    </StudioShell>
+  );
 }

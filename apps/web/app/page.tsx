@@ -1,15 +1,19 @@
 "use client";
 
 import {
-  ArrowDownToLine, ArrowLeft, AudioLines, Check, ChevronRight, Clapperboard, ExternalLink, FileText,
-  LoaderCircle, LockKeyhole, Monitor, MousePointer2, Scissors,
-  ShieldCheck, Sparkles, Terminal, Upload, WandSparkles, X,
+  ArrowDownToLine, Check, ExternalLink, FileText,
+  LoaderCircle, Monitor, MousePointer2,
+  ShieldCheck, Terminal, Upload, WandSparkles, X,
 } from "lucide-react";
 import { ChangeEvent, FormEvent, MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ToolNavigation, type MediaTool } from "@/components/tool-navigation";
+import { AppHeader, type HeaderNavKey } from "@/components/app-header";
+import { StudioShell } from "@/components/studio-shell";
+import { type MediaTool } from "@/components/tool-navigation";
 import { TerminalProcessingView } from "@/components/terminal-processing-view";
 import { TranscriptWorkspace } from "@/components/transcript-workspace";
+import { TOOL_CATEGORIES, type ToolCategory } from "@/features/tool-catalog/catalog";
 import { ToolCatalog } from "@/features/tool-catalog/tool-catalog";
+import { API, apiFetch, mutationToken } from "@/local-api";
 
 type Feature = MediaTool;
 type Point = { x: number; y: number; keep: boolean };
@@ -44,7 +48,7 @@ type Job = {
   } | null;
 };
 type MediaCapture = { id: string; state: string; message: string; candidates: { url: string; type: string; status: number }[] };
-import { API, apiFetch, mutationToken } from "@/local-api";
+
 const MAX_VIDEO_BATCH = 10;
 const FEATURES: { id: Feature; label: string }[] = [
   { id: "video", label: "Hapus latar video" },
@@ -95,8 +99,8 @@ async function uploadMediaFile(file: File, kind: string, onProgress: (loaded: nu
 export default function Home() {
   const replacementInput = useRef<HTMLInputElement>(null);
   const [activeTool, setActiveTool] = useState<Feature | null>(null);
+  const [catalogCategory, setCatalogCategory] = useState<ToolCategory | "Semua">("Semua");
   const feature: Feature = activeTool ?? "video";
-  const [gpu, setGpu] = useState<string | null>(null);
   const [languages, setLanguages] = useState<string[]>(["Auto"]);
   const [uploaded, setUploaded] = useState<Uploaded | null>(null);
   const [videoBatchUploads, setVideoBatchUploads] = useState<VideoBatchUpload[]>([]);
@@ -120,7 +124,6 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showResult, setShowResult] = useState(false);
-  const [backendReady, setBackendReady] = useState(false);
   const [mediaCapture, setMediaCapture] = useState<MediaCapture | null>(null);
   const [captureElapsed, setCaptureElapsed] = useState(0);
 
@@ -128,6 +131,12 @@ export default function Home() {
     const syncFromLocation = () => {
       const params = new URLSearchParams(window.location.search);
       const requestedTool = params.get("tool") as Feature | null;
+      const requestedCategory = params.get("category");
+      if (requestedCategory && (TOOL_CATEGORIES as readonly string[]).includes(requestedCategory)) {
+        setCatalogCategory(requestedCategory as ToolCategory);
+      } else {
+        setCatalogCategory("Semua");
+      }
       if (FEATURES.some((item) => item.id === requestedTool)) {
         setActiveTool(requestedTool!);
       } else if (!params.get("job")) {
@@ -148,7 +157,6 @@ export default function Home() {
         }
       }).catch(() => setError("Pekerjaan ini sudah tidak tersedia. Mungkin server lokal telah dimulai ulang."));
     }
-    apiFetch(API + "/api/health").then(responseJson).then((data) => { setGpu(data.gpu); setBackendReady(true); }).catch(() => setBackendReady(false));
     apiFetch(API + "/api/languages").then(responseJson).then((data) => setLanguages(data.languages)).catch(() => {});
     return () => window.removeEventListener("popstate", syncFromLocation);
   }, []);
@@ -372,7 +380,10 @@ export default function Home() {
     if (busy || uploading) return;
     if (activeTool === next) return;
     const url = new URL(window.location.href);
-    url.searchParams.set("tool", next); url.searchParams.delete("job"); url.hash = "";
+    url.searchParams.set("tool", next);
+    url.searchParams.delete("job");
+    url.searchParams.delete("category");
+    url.hash = "";
     if (pushHistory) window.history.pushState(null, "", url.pathname + url.search);
     else window.history.replaceState(null, "", url.pathname + url.search);
     if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
@@ -391,7 +402,24 @@ export default function Home() {
       document.getElementById("media-workspace")?.focus({ preventScroll: true });
     });
   }
-  function returnHome() {
+  function selectCatalogCategory(next: ToolCategory | "Semua") {
+    setCatalogCategory(next);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("tool");
+    url.searchParams.delete("job");
+    if (next === "Semua") url.searchParams.delete("category");
+    else url.searchParams.set("category", next);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+  function handleHeaderNav(nav: HeaderNavKey) {
+    const nextCategory: ToolCategory | "Semua" = nav === "Beranda" ? "Semua" : nav;
+    if (activeTool !== null) {
+      returnHome(nextCategory);
+    } else {
+      selectCatalogCategory(nextCategory);
+    }
+  }
+  function returnHome(nextCategory: ToolCategory | "Semua" = "Semua") {
     if (busy || uploading || currentJobActive) return;
     if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {});
     setMediaCapture(null);
@@ -400,7 +428,9 @@ export default function Home() {
     if (transcriptionUpload?.id) discardUpload(transcriptionUpload.id);
     setActiveTool(null); setJob(null); setError(""); setShowResult(false); setUploaded(null); setVideoBatchUploads([]); setPoints([]); setName("");
     setTranscriptionUpload(null);
-    window.history.pushState(null, "", "/");
+    setCatalogCategory(nextCategory);
+    const target = nextCategory === "Semua" ? "/" : `/?category=${encodeURIComponent(nextCategory)}`;
+    window.history.pushState(null, "", target);
   }
 
   const currentFeature = FEATURES.find((item) => item.id === feature)!;
@@ -409,242 +439,239 @@ export default function Home() {
   const currentJobActive = job?.kind === feature && (job.state === "queued" || job.state === "running");
   const files = jobResult?.files;
 
+  if (activeTool === null) {
+    return (
+      <div className="home-root">
+        <AppHeader
+          activeNav={catalogCategory === "Semua" ? "Beranda" : catalogCategory}
+          onSelectNav={handleHeaderNav}
+          onNavigateHome={() => selectCatalogCategory("Semua")}
+          onSelectMedia={openCatalogMedia}
+        />
+        <main className="home-container">
+          <ToolCatalog
+            blocked={busy || uploading || currentJobActive}
+            category={catalogCategory}
+            onCategoryChange={selectCatalogCategory}
+            onSelectMedia={openCatalogMedia}
+          />
+        </main>
+        <footer className="app-footer">MyTools · Studio lokal pribadi</footer>
+      </div>
+    );
+  }
+
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><Scissors size={21} strokeWidth={2.3} /></div>
-          <div><h1 className="brand-name">MyTools</h1><p className="brand-caption">Alat lokal untuk kuliah dan pekerjaan</p></div>
-        </div>
-        <div className="local-status"><span className={"status-dot " + (backendReady ? "" : "offline")} />{gpu || (backendReady ? "Backend lokal" : "Menghubungkan…")}</div>
-      </header>
-
-      {activeTool === null ? (
-        <ToolCatalog blocked={busy || uploading || currentJobActive} onSelectMedia={openCatalogMedia} />
-      ) : <>
-        <button type="button" className="back-to-home" disabled={busy || uploading || currentJobActive} onClick={returnHome}>
-          <ArrowLeft size={15} /> Kembali ke MyTools
-        </button>
-
-        <div className="mobile-nav">
-          <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
-        </div>
-
-        <div className="workspace">
-          <aside className="sidebar">
-            <ToolNavigation activeTool={feature} onSelectTool={chooseFeature} disabled={busy || uploading} />
-            <div className="sidebar-tip"><strong><LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />Dijalankan lokal</strong>Hasil tersimpan di cache lokal maksimal 7 hari. Unduh file hanya saat kamu memilihnya.</div>
-          </aside>
-
-          <section className="panel" id="media-workspace" tabIndex={-1} aria-label="Alat media aktif">
-            <div className="panel-head">
-              <div><h2 className="panel-title">{currentFeature.label}</h2><p className="panel-description">{featureDescription(feature)}</p></div>
-              <ChevronRight size={18} color="#a0aaa5" />
-            </div>
-
-          <form onSubmit={startJob} className="panel-body">
-            <div className="form-column">
-              {(feature === "video" || feature === "photo") && <>
-                <div className="field">
-                  <label className="field-label">File sumber</label>
-                  {feature === "video" && videoBatchUploads.length > 0 ? <div>
-                    <div className="video-batch-list">{videoBatchUploads.map((item) => <div className="video-batch-item" key={item.id}>
-                      <img src={API + item.preview_url} alt="" />
-                      <span><b>{item.filename}</b><small>{item.details.width} × {item.details.height}{item.details.duration ? ` · ${formatTime(item.details.duration)}` : ""}</small><input className="control video-batch-name" aria-label={`Nama hasil untuk ${item.filename}`} value={item.outputName} onChange={(event) => setVideoBatchUploads((items) => items.map((video) => video.id === item.id ? { ...video, outputName: event.target.value } : video))} /></span>
-                      <button type="button" className="text-button" onClick={() => removeBatchVideo(item.id)} disabled={busy || currentJobActive}>Hapus</button>
-                    </div>)}</div>
-                    <div className="preview-caption"><span>{videoBatchUploads.length} video · akan diproses berurutan</span><button type="button" className="text-button" onClick={() => { videoBatchUploads.forEach((item) => discardUpload(item.id)); setVideoBatchUploads([]); }}>Kosongkan</button></div>
-                    <label className="secondary-button video-batch-add"><Upload size={14} />Tambahkan video<input type="file" accept=".mp4,.mov,.mkv,.avi,.webm" multiple disabled={uploading || busy || currentJobActive} onChange={(event) => uploadFile(event, true)} /></label>
-                  </div> : uploaded ? <div>
-                    <div className={"source-preview " + (mode === "Objek umum" ? "interactive" : "")} style={{ width: "min(100%, " + (420 * uploaded.details.width / uploaded.details.height) + "px)", aspectRatio: uploaded.details.width + " / " + uploaded.details.height }} onClick={addPoint}>
-                      <img src={API + uploaded.preview_url} alt="Pratinjau sumber" />
-                      {points.map((point, index) => <span key={index} className={"point-marker " + (point.keep ? "keep" : "remove")} style={{ left: (point.x / uploaded.details.width * 100) + "%", top: (point.y / uploaded.details.height * 100) + "%" }} />)}
-                    </div>
-                    <div className="preview-caption">
-                      <span>{uploaded.filename} · {uploaded.details.width} × {uploaded.details.height}{uploaded.details.duration ? " · " + formatTime(uploaded.details.duration) : " · Foto"}</span>
-                      <button type="button" className="text-button" disabled={busy || uploading || currentJobActive} onClick={() => replacementInput.current?.click()}>Ganti file</button>
-                      <input hidden type="file" ref={replacementInput} accept={feature === "photo" ? ".png,.jpg,.jpeg,.webp" : ".mp4,.mov,.mkv,.avi,.webm"} onChange={uploadFile} />
-                    </div>
-                    {feature === "video" && <label className="secondary-button video-batch-add"><Upload size={14} />Tambahkan video ke batch<input type="file" accept=".mp4,.mov,.mkv,.avi,.webm" multiple disabled={uploading || busy || currentJobActive} onChange={(event) => uploadFile(event, true)} /></label>}
-                  </div> : <label className="upload-box">
-                    <input type="file" accept={feature === "photo" ? ".png,.jpg,.jpeg,.webp" : ".mp4,.mov,.mkv,.avi,.webm"} multiple={feature === "video"} disabled={uploading || busy || currentJobActive} onChange={uploadFile} />
-                    {uploading ? <LoaderCircle className="spin" size={22} color="#0d9488" /> : <Upload size={22} color="#0d9488" />}
-                    <span className="upload-title">{uploading ? "Menyiapkan pratinjau…" : feature === "video" ? "Pilih satu atau beberapa video" : "Pilih file dari komputer"}</span>
-                    <span className="upload-subtitle">{feature === "photo" ? "PNG, JPG, WEBP · Maks. 40 MP" : "MP4, MOV, MKV, AVI, WEBM · Maks. 15 menit per video · Maks. 10 video per batch"}</span>
-                  </label>}
-                </div>
-                <div className="field">
-                  <label className="field-label">Mode subjek</label>
-                  <div className="choice-row">{["Manusia", "Objek umum"].map((value) => <label className="choice" key={value}><input type="radio" checked={mode === value} disabled={feature === "video" && videoBatchUploads.length > 0 && value === "Objek umum"} onChange={() => setMode(value)} />{value === "Manusia" ? "Manusia otomatis" : "Objek dengan titik"}</label>)}</div>
-                  {feature === "video" && videoBatchUploads.length > 0 && <p className="field-hint">Batch memakai mode Manusia otomatis untuk semua klip. Mode objek manual tetap tersedia untuk video satu per satu.</p>}
-                  {mode === "Objek umum" && <p className="field-hint"><MousePointer2 size={12} style={{ verticalAlign: "-2px" }} /> {feature === "photo" ? "Klik objek yang ingin dipertahankan pada foto sumber." : "Klik objek pada frame pertama. Titik hijau menyimpan, titik merah menghapus."}</p>}
-                </div>
-                {mode === "Objek umum" && uploaded && <div className="field"><div className="choice-row">
-                  <button type="button" className={"choice-button " + (pointKind ? "selected" : "")} onClick={() => setPointKind(true)}>● Titik simpan</button>
-                  <button type="button" className={"choice-button " + (!pointKind ? "selected remove" : "")} onClick={() => setPointKind(false)}>● Titik hapus</button>
-                  <button type="button" className="text-button" onClick={() => setPoints([])}>Bersihkan titik{points.length ? " (" + points.length + ")" : ""}</button>
-                </div></div>}
-                {!(feature === "video" && videoBatchUploads.length > 0) && <div className="field"><label className="field-label" htmlFor="output-name">Nama hasil</label><input id="output-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari nama file" /></div>}
-                {feature === "video" && <>
-                  <div className="field"><label className="field-label">Kualitas pemrosesan</label><div className="choice-row">{["Detail", "Cepat"].map((value) => <label className="choice" key={value}><input type="radio" checked={quality === value} onChange={() => setQuality(value)} />{value}</label>)}</div></div>
-                  <div className="field"><label className="field-label" htmlFor="export-kind">Format hasil</label><select id="export-kind" className="control select-control" value={exportKind} onChange={(event) => setExportKind(event.target.value)}>{EXPORTS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></div>
-                </>}
-              </>}
-
-              {feature === "transcription" && <>
-                <div className="field"><label className="field-label" htmlFor="transcription-source">Sumber transkrip</label><select id="transcription-source" className="control select-control" value={transcriptionSource} disabled={busy || currentJobActive} onChange={(event) => { const next = event.target.value as "youtube" | "file"; if (next === "youtube" && transcriptionUpload) { if (transcriptionUpload.id) discardUpload(transcriptionUpload.id); setTranscriptionUpload(null); } setTranscriptionSource(next); }}><option value="youtube">Tautan YouTube</option><option value="file">File audio atau video</option></select></div>
-                {transcriptionSource === "youtube" ? <div className="field"><label className="field-label" htmlFor="youtube-url">Tautan video YouTube</label><input id="youtube-url" className="control" type="url" value={youtubeUrl} onChange={(event) => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" /><p className="field-hint">Audio diproses dengan Whisper multilingual. Video tidak disimpan oleh fitur ini.</p></div> : <div className="field"><label className="field-label">File audio atau video</label><label className="upload-box"><input type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma" disabled={uploading || busy || currentJobActive} onChange={uploadFile} /><Upload size={22} color="#0d9488" /><span className="upload-title">{uploading ? "Mengunggah file…" : transcriptionUpload?.id ? transcriptionUpload.filename : transcriptionUpload ? `Pilih ulang: ${transcriptionUpload.filename}` : "Pilih file dari komputer"}</span><span className="upload-subtitle">MP4, MOV, MKV, AVI, WEBM · MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA{transcriptionUpload ? ` · ${(transcriptionUpload.size / 1048576).toFixed(1)} MB` : ""}</span></label><p className="field-hint">Untuk TikTok, Instagram, atau situs lain, unduh videonya di alat Unduh media lalu pilih file di sini. File sumber dihapus setelah proses selesai.</p></div>}
-                <div className="field"><label className="field-label" htmlFor="language">Bahasa ucapan</label><input id="language" className="control" list="language-list" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="Cari bahasa atau pilih Auto" /><datalist id="language-list">{languages.map((item) => <option value={item} key={item} />)}</datalist><p className="field-hint">Auto mendeteksi bahasa. Pilih bahasa tertentu bila sudah diketahui.</p></div>
-                <div className="field"><label className="field-label" htmlFor="transcript-name">Nama file hasil (opsional)</label><input id="transcript-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari judul video" /></div>
-              </>}
-
-              {feature === "download" && <>
-                <div className="field"><label className="field-label" htmlFor="platform">Platform</label><select id="platform" className="control select-control" value={platform} onChange={(event) => { if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); setPlatform(event.target.value); }}>{["YouTube", "Instagram", "TikTok", "Twitter/X", "Link umum"].map((item) => <option key={item}>{item}</option>)}</select></div>
-                <div className="field"><label className="field-label" htmlFor="download-url">Tautan video atau posting foto</label><input id="download-url" className="control" type="url" value={downloadUrl} onChange={(event) => setDownloadUrl(event.target.value)} placeholder={platform === "Instagram" ? "Tempel tautan posting atau reel Instagram" : platform === "TikTok" ? "Tempel tautan video atau foto TikTok" : platform === "Link umum" ? "Tempel tautan halaman video atau file video langsung" : "Tempel tautan video"} /><p className="field-hint">{platform === "Instagram" ? "Posting foto dan carousel ditampilkan per foto; tautan reel/video tetap diunduh sebagai video." : platform === "TikTok" ? "Posting foto ditampilkan per foto. Video memakai TikWM tanpa login, lalu diubah ke H.264 MP4 agar kompatibel di Windows. URL publik video dikirim ke TikWM." : platform === "Link umum" ? "Mencoba halaman video dan tautan file langsung dari website publik. Website dengan DRM, login wajib, atau proteksi khusus mungkin tidak dapat diunduh." : "Tempel tautan video publik dari platform yang dipilih."}</p>
-                  {platform === "Link umum" && <><button type="button" className="secondary-button" onClick={openMediaCapture} disabled={!downloadUrl.trim()}><ExternalLink size={15} />Buka halaman & deteksi video</button>{mediaCapture && <div className="capture-panel" aria-live="polite"><p className="field-hint">{mediaCapture.message}</p>{!(["failed", "cancelled"].includes(mediaCapture.state)) && <button type="button" className="text-button" onClick={() => { apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); }}>Tutup browser</button>}{mediaCapture.candidates.map((candidate, index) => <div className="capture-candidate" key={candidate.url}><span>{candidate.type || "Sumber media"} · {index + 1}</span><button type="button" className="text-button" onClick={() => useCapturedMedia(candidate.url)}>Gunakan sumber ini</button><code>{candidate.url}</code></div>)}</div>}</>}
-                </div>
-                {platform !== "TikTok" && <div className="field"><label className="field-label">Kualitas</label><div className="choice-row">{["Terbaik", "1080p", "720p"].map((value) => <label className="choice" key={value}><input type="radio" checked={downloadQuality === value} onChange={() => setDownloadQuality(value)} />{value}</label>)}</div></div>}
-                <div className="field"><label className="field-label" htmlFor="download-name">Nama file (opsional)</label><input id="download-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari judul video" /></div>
-              </>}
-
-              <div className="button-row">
-                <button className="primary-button" type="submit" disabled={busy || currentJobActive || uploading || (feature === "video" && !uploaded && videoBatchUploads.length === 0) || (feature === "photo" && !uploaded) || (feature === "transcription" && transcriptionSource === "file" && !transcriptionUpload?.id)}>
-                  {busy || currentJobActive ? <><LoaderCircle size={16} className="spin" /> Sedang diproses</> : <><WandSparkles size={16} />{featureAction(feature)}</>}
-                </button>
-                {currentJobActive && <button className="danger-button" type="button" onClick={cancelJob} aria-label="Batalkan proses"><X size={16} /></button>}
-              </div>
-              {error && job?.state !== "failed" && <div className="error-box" role="alert">{error}</div>}
-              {showResult && jobResult && <div className="success-box"><Check size={14} style={{ verticalAlign: "-3px", marginRight: 5 }} />{job?.state === "cancelled" ? "Dibatalkan · hasil sebagian" : job?.state === "failed" ? "Gagal" : job?.state === "partial" ? "Sebagian selesai" : "Selesai"}{jobResult.items ? ` · ${jobResult.items.filter((item) => item.status === "completed").length}/${jobResult.items.length} video berhasil` : jobResult.title ? " · " + jobResult.title : ""}{jobResult.words ? " · " + jobResult.words + " kata" : ""}{jobResult.images ? " · " + jobResult.images + " foto" : ""}</div>}
-              {showResult && jobResult?.notice && <p className="field-hint">{jobResult.notice}</p>}
-              <div className="privacy-note"><ShieldCheck size={15} />Hasil dan riwayat disimpan sementara di cache lokal maksimal 7 hari. Simpan salinan file hanya dengan menekan tombol unduh.</div>
-            </div>
-
-            <div className="result-column">
-              <div className="result-heading">
-                <h3>Pratinjau &amp; hasil</h3>
-                <span className="result-meta">
-                  {jobResult && showResult
-                    ? (job?.state === "failed" ? "Rincian kegagalan" : "Siap disimpan")
-                    : uploading
-                    ? "Menyiapkan pratinjau media"
-                    : feature === "download" && mediaCapture
-                    ? "Deteksi halaman aktif"
-                    : busy || (job && job.kind === feature && !showResult)
-                    ? "Konsol pemrosesan aktif"
-                    : "Hasil akan muncul di sini"}
-                </span>
-              </div>
-
-              {uploading ? (
-                <div className="media-capture-status" role="status" aria-live="polite">
-                  <div className="media-capture-icon"><LoaderCircle size={22} className="spin" /></div>
-                  <b>{uploadProgress !== null && uploadProgress < 1 ? "Mengunggah file" : "Menyiapkan pratinjau media"}</b>
-                  <p>{uploadProgress !== null && uploadProgress < 1 ? `${Math.round(uploadProgress * 100)}% file terkirim` : "File terkirim. Backend sedang membaca media dan membuat pratinjau."}</p>
-                  <span>Waktu berjalan · {String(Math.floor(uploadElapsed / 60)).padStart(2, "0")}:{String(uploadElapsed % 60).padStart(2, "0")}</span>
-                  <div className={`processing-track ${uploadProgress === null || uploadProgress >= 1 ? "is-indeterminate" : ""}`}><span style={uploadProgress !== null && uploadProgress < 1 ? { width: `${uploadProgress * 100}%` } : undefined} /></div>
-                </div>
-              ) : busy || (job && job.kind === feature && !showResult) ? (
-                <TerminalProcessingView
-                  job={job}
-                  busy={busy}
-                  featureTitle={currentFeature.label}
-                  hasPartialResult={Boolean(job?.result?.items?.length)}
-                  onViewResult={() => setShowResult(true)}
-                  onCancel={cancelJob}
-                />
-              ) : feature === "download" && mediaCapture ? (
-                <div className="media-capture-status" role="status" aria-live="polite">
-                  <div className="media-capture-icon">{["failed", "cancelled"].includes(mediaCapture.state) ? <X size={22} /> : mediaCapture.state === "waiting" ? <Monitor size={22} /> : <LoaderCircle size={22} className="spin" />}</div>
-                  <b>{mediaCapture.state === "waiting" ? "Halaman siap diputar" : mediaCapture.state === "found" ? "Sumber video terdeteksi" : mediaCapture.state === "failed" ? "Halaman tidak dapat dibuka" : "Membuka halaman video"}</b>
-                  <p>{mediaCapture.message}</p>
-                  <span>{mediaCapture.state === "waiting" ? "Tekan Play di jendela browser yang terbuka." : mediaCapture.state === "found" ? "Pilih sumber media di panel tautan untuk melanjutkan." : "Menunggu respons website…"} · {String(Math.floor(captureElapsed / 60)).padStart(2, "0")}:{String(captureElapsed % 60).padStart(2, "0")}</span>
-                  {!["waiting", "found", "failed", "cancelled"].includes(mediaCapture.state) && <div className="processing-track is-indeterminate"><span /></div>}
-                </div>
-              ) : showResult && jobResult ? (
-                <div>
-                  <div className="result-nav-bar">
-                    <div className="result-status-pill">
-                      <Check size={14} strokeWidth={3} />
-                      <span>{job?.state === "failed" ? "Rincian kegagalan" : job?.state !== "completed" ? "Hasil sebagian tersedia" : "Hasil siap ditampilkan"}</span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-show-terminal"
-                      onClick={() => setShowResult(false)}
-                      title="Kembali ke tampilan terminal log"
-                    >
-                      <Terminal size={13} />
-                      <span>Lihat Log Terminal</span>
-                    </button>
+    <StudioShell
+      activeTool={feature}
+      category="Media"
+      title={currentFeature.label}
+      description={featureDescription(feature)}
+      onSelectMediaTool={chooseFeature}
+      onNavigateHome={() => returnHome("Semua")}
+      navDisabled={busy || uploading}
+    >
+      <section className="panel" id="media-workspace" tabIndex={-1} aria-label="Alat media aktif">
+        <form onSubmit={startJob} className="panel-body">
+          <div className="form-column">
+            {(feature === "video" || feature === "photo") && <>
+              <div className="field">
+                <label className="field-label">File sumber</label>
+                {feature === "video" && videoBatchUploads.length > 0 ? <div>
+                  <div className="video-batch-list">{videoBatchUploads.map((item) => <div className="video-batch-item" key={item.id}>
+                    <img src={API + item.preview_url} alt="" />
+                    <span><b>{item.filename}</b><small>{item.details.width} × {item.details.height}{item.details.duration ? ` · ${formatTime(item.details.duration)}` : ""}</small><input className="control video-batch-name" aria-label={`Nama hasil untuk ${item.filename}`} value={item.outputName} onChange={(event) => setVideoBatchUploads((items) => items.map((video) => video.id === item.id ? { ...video, outputName: event.target.value } : video))} /></span>
+                    <button type="button" className="text-button" onClick={() => removeBatchVideo(item.id)} disabled={busy || currentJobActive}>Hapus</button>
+                  </div>)}</div>
+                  <div className="preview-caption"><span>{videoBatchUploads.length} video · akan diproses berurutan</span><button type="button" className="text-button" onClick={() => { videoBatchUploads.forEach((item) => discardUpload(item.id)); setVideoBatchUploads([]); }}>Kosongkan</button></div>
+                  <label className="secondary-button video-batch-add"><Upload size={14} />Tambahkan video<input type="file" accept=".mp4,.mov,.mkv,.avi,.webm" multiple disabled={uploading || busy || currentJobActive} onChange={(event) => uploadFile(event, true)} /></label>
+                </div> : uploaded ? <div>
+                  <div className={"source-preview " + (mode === "Objek umum" ? "interactive" : "")} style={{ width: "min(100%, " + (420 * uploaded.details.width / uploaded.details.height) + "px)", aspectRatio: uploaded.details.width + " / " + uploaded.details.height }} onClick={addPoint}>
+                    <img src={API + uploaded.preview_url} alt="Pratinjau sumber" />
+                    {points.map((point, index) => <span key={index} className={"point-marker " + (point.keep ? "keep" : "remove")} style={{ left: (point.x / uploaded.details.width * 100) + "%", top: (point.y / uploaded.details.height * 100) + "%" }} />)}
                   </div>
+                  <div className="preview-caption">
+                    <span>{uploaded.filename} · {uploaded.details.width} × {uploaded.details.height}{uploaded.details.duration ? " · " + formatTime(uploaded.details.duration) : " · Foto"}</span>
+                    <button type="button" className="text-button" disabled={busy || uploading || currentJobActive} onClick={() => replacementInput.current?.click()}>Ganti file</button>
+                    <input hidden type="file" ref={replacementInput} accept={feature === "photo" ? ".png,.jpg,.jpeg,.webp" : ".mp4,.mov,.mkv,.avi,.webm"} onChange={uploadFile} />
+                  </div>
+                  {feature === "video" && <label className="secondary-button video-batch-add"><Upload size={14} />Tambahkan video ke batch<input type="file" accept=".mp4,.mov,.mkv,.avi,.webm" multiple disabled={uploading || busy || currentJobActive} onChange={(event) => uploadFile(event, true)} /></label>}
+                </div> : <label className="upload-box">
+                  <input type="file" accept={feature === "photo" ? ".png,.jpg,.jpeg,.webp" : ".mp4,.mov,.mkv,.avi,.webm"} multiple={feature === "video"} disabled={uploading || busy || currentJobActive} onChange={uploadFile} />
+                  {uploading ? <LoaderCircle className="spin" size={22} color="var(--accent)" /> : <Upload size={22} color="var(--accent)" />}
+                  <span className="upload-title">{uploading ? "Menyiapkan pratinjau…" : feature === "video" ? "Pilih satu atau beberapa video" : "Pilih file dari komputer"}</span>
+                  <span className="upload-subtitle">{feature === "photo" ? "PNG, JPG, WEBP · Maks. 40 MP" : "MP4, MOV, MKV, AVI, WEBM · Maks. 15 menit per video · Maks. 10 video per batch"}</span>
+                </label>}
+              </div>
+              <div className="field">
+                <label className="field-label">Mode subjek</label>
+                <div className="choice-row">{["Manusia", "Objek umum"].map((value) => <label className="choice" key={value}><input type="radio" checked={mode === value} disabled={feature === "video" && videoBatchUploads.length > 0 && value === "Objek umum"} onChange={() => setMode(value)} />{value === "Manusia" ? "Manusia otomatis" : "Objek dengan titik"}</label>)}</div>
+                {feature === "video" && videoBatchUploads.length > 0 && <p className="field-hint">Batch memakai mode Manusia otomatis untuk semua klip. Mode objek manual tetap tersedia untuk video satu per satu.</p>}
+                {mode === "Objek umum" && <p className="field-hint"><MousePointer2 size={12} style={{ verticalAlign: "-2px" }} /> {feature === "photo" ? "Klik objek yang ingin dipertahankan pada foto sumber." : "Klik objek pada frame pertama. Titik hijau menyimpan, titik merah menghapus."}</p>}
+              </div>
+              {mode === "Objek umum" && uploaded && <div className="field"><div className="choice-row">
+                <button type="button" className={"choice-button " + (pointKind ? "selected" : "")} onClick={() => setPointKind(true)}>● Titik simpan</button>
+                <button type="button" className={"choice-button " + (!pointKind ? "selected remove" : "")} onClick={() => setPointKind(false)}>● Titik hapus</button>
+                <button type="button" className="text-button" onClick={() => setPoints([])}>Bersihkan titik{points.length ? " (" + points.length + ")" : ""}</button>
+              </div></div>}
+              {!(feature === "video" && videoBatchUploads.length > 0) && <div className="field"><label className="field-label" htmlFor="output-name">Nama hasil</label><input id="output-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari nama file" /></div>}
+              {feature === "video" && <>
+                <div className="field"><label className="field-label">Kualitas pemrosesan</label><div className="choice-row">{["Detail", "Cepat"].map((value) => <label className="choice" key={value}><input type="radio" checked={quality === value} onChange={() => setQuality(value)} />{value}</label>)}</div></div>
+                <div className="field"><label className="field-label" htmlFor="export-kind">Format hasil</label><select id="export-kind" className="control select-control" value={exportKind} onChange={(event) => setExportKind(event.target.value)}>{EXPORTS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</select></div>
+              </>}
+            </>}
 
-                  {feature === "video" && jobResult.items ? (
-                    <div className="video-batch-results">{jobResult.items.map((item, index) => <article className="video-batch-result" key={`${item.filename}-${index}`}>
-                      <b>{item.filename}</b>
-                      {item.status === "completed" ? <>
-                        {item.preview_key && files?.[item.preview_key] && <video className="preview-video" src={fileUrl(files[item.preview_key])} controls playsInline preload="metadata" />}
-                        {item.result_key && <FileDownload file={files?.[item.result_key]} />}
-                      </> : <p className="error-box">Gagal diproses: {item.error || "Kesalahan tidak diketahui."}</p>}
-                    </article>)}</div>
-                  ) : feature === "video" && files?.preview ? (
-                    <>
-                      <video className="preview-video" src={fileUrl(files.preview)} controls playsInline preload="metadata" />
-                      <FileDownload file={files.result} />
-                      <p className="field-hint">Pratinjau hanya menampilkan 5 detik pertama. File lengkap dapat disimpan lewat tombol di atas.</p>
-                    </>
-                  ) : feature === "photo" && files?.result ? (
-                    <>
-                      <img className="preview-image" src={fileUrl(files.result)} alt="Hasil foto tanpa latar" />
-                      <FileDownload file={files.result} />
-                      {job?.id && <a className="secondary-button" href={`/image-studio/?photo_job=${encodeURIComponent(job.id)}`}><WandSparkles size={15} />Lanjut ke Image Studio</a>}
-                    </>
-                  ) : feature === "download" && files?.result ? (
-                    <>
-                      <video className="preview-video" src={fileUrl(files.result)} controls playsInline preload="metadata" />
-                      <div className="result-meta result-size">{jobResult?.size ? (jobResult.size / 1048576).toFixed(1) + " MB" : ""}</div>
-                      <FileDownload file={files.result} />
-                    </>
-                  ) : feature === "download" && files && jobResult?.images ? (
-                    <div className="photo-gallery">
-                      {Object.entries(files).map(([key, file], index) => (
-                        <article className="photo-card" key={key}>
-                          <img className="preview-image" src={fileUrl(file)} alt={`Foto ${index + 1}`} />
-                          <div className="photo-card-footer">
-                            <span>Foto {index + 1}</span>
-                            <a className="secondary-button" href={fileUrl(file, true)}><ArrowDownToLine size={15} />Unduh</a>
-                          </div>
-                        </article>
+            {feature === "transcription" && <>
+              <div className="field"><label className="field-label" htmlFor="transcription-source">Sumber transkrip</label><select id="transcription-source" className="control select-control" value={transcriptionSource} disabled={busy || currentJobActive} onChange={(event) => { const next = event.target.value as "youtube" | "file"; if (next === "youtube" && transcriptionUpload) { if (transcriptionUpload.id) discardUpload(transcriptionUpload.id); setTranscriptionUpload(null); } setTranscriptionSource(next); }}><option value="youtube">Tautan YouTube</option><option value="file">File audio atau video</option></select></div>
+              {transcriptionSource === "youtube" ? <div className="field"><label className="field-label" htmlFor="youtube-url">Tautan video YouTube</label><input id="youtube-url" className="control" type="url" value={youtubeUrl} onChange={(event) => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=…" /><p className="field-hint">Audio diproses dengan Whisper multilingual. Video tidak disimpan oleh fitur ini.</p></div> : <div className="field"><label className="field-label">File audio atau video</label><label className="upload-box"><input type="file" accept=".mp4,.mov,.mkv,.avi,.webm,.mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma" disabled={uploading || busy || currentJobActive} onChange={uploadFile} /><Upload size={22} color="var(--accent)" /><span className="upload-title">{uploading ? "Mengunggah file…" : transcriptionUpload?.id ? transcriptionUpload.filename : transcriptionUpload ? `Pilih ulang: ${transcriptionUpload.filename}` : "Pilih file dari komputer"}</span><span className="upload-subtitle">MP4, MOV, MKV, AVI, WEBM · MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA{transcriptionUpload ? ` · ${(transcriptionUpload.size / 1048576).toFixed(1)} MB` : ""}</span></label><p className="field-hint">Untuk TikTok, Instagram, atau situs lain, unduh videonya di alat Unduh media lalu pilih file di sini. File sumber dihapus setelah proses selesai.</p></div>}
+              <div className="field"><label className="field-label" htmlFor="language">Bahasa ucapan</label><input id="language" className="control" list="language-list" value={language} onChange={(event) => setLanguage(event.target.value)} placeholder="Cari bahasa atau pilih Auto" /><datalist id="language-list">{languages.map((item) => <option value={item} key={item} />)}</datalist><p className="field-hint">Auto mendeteksi bahasa. Pilih bahasa tertentu bila sudah diketahui.</p></div>
+              <div className="field"><label className="field-label" htmlFor="transcript-name">Nama file hasil (opsional)</label><input id="transcript-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari judul video" /></div>
+            </>}
+
+            {feature === "download" && <>
+              <div className="field"><label className="field-label" htmlFor="platform">Platform</label><select id="platform" className="control select-control" value={platform} onChange={(event) => { if (mediaCapture) apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); setPlatform(event.target.value); }}>{["YouTube", "Instagram", "TikTok", "Twitter/X", "Link umum"].map((item) => <option key={item}>{item}</option>)}</select></div>
+              <div className="field"><label className="field-label" htmlFor="download-url">Tautan video atau posting foto</label><input id="download-url" className="control" type="url" value={downloadUrl} onChange={(event) => setDownloadUrl(event.target.value)} placeholder={platform === "Instagram" ? "Tempel tautan posting atau reel Instagram" : platform === "TikTok" ? "Tempel tautan video atau foto TikTok" : platform === "Link umum" ? "Tempel tautan halaman video atau file video langsung" : "Tempel tautan video"} /><p className="field-hint">{platform === "Instagram" ? "Posting foto dan carousel ditampilkan per foto; tautan reel/video tetap diunduh sebagai video." : platform === "TikTok" ? "Posting foto ditampilkan per foto. Video memakai TikWM tanpa login, lalu diubah ke H.264 MP4 agar kompatibel di Windows. URL publik video dikirim ke TikWM." : platform === "Link umum" ? "Mencoba halaman video dan tautan file langsung dari website publik. Website dengan DRM, login wajib, atau proteksi khusus mungkin tidak dapat diunduh." : "Tempel tautan video publik dari platform yang dipilih."}</p>
+                {platform === "Link umum" && <><button type="button" className="secondary-button" onClick={openMediaCapture} disabled={!downloadUrl.trim()}><ExternalLink size={15} />Buka halaman &amp; deteksi video</button>{mediaCapture && <div className="capture-panel" aria-live="polite"><p className="field-hint">{mediaCapture.message}</p>{!(["failed", "cancelled"].includes(mediaCapture.state)) && <button type="button" className="text-button" onClick={() => { apiFetch(API + "/api/media-captures/" + mediaCapture.id, { method: "DELETE" }).catch(() => {}); setMediaCapture(null); }}>Tutup browser</button>}{mediaCapture.candidates.map((candidate, index) => <div className="capture-candidate" key={candidate.url}><span>{candidate.type || "Sumber media"} · {index + 1}</span><button type="button" className="text-button" onClick={() => useCapturedMedia(candidate.url)}>Gunakan sumber ini</button><code>{candidate.url}</code></div>)}</div>}</>}
+              </div>
+              {platform !== "TikTok" && <div className="field"><label className="field-label">Kualitas</label><div className="choice-row">{["Terbaik", "1080p", "720p"].map((value) => <label className="choice" key={value}><input type="radio" checked={downloadQuality === value} onChange={() => setDownloadQuality(value)} />{value}</label>)}</div></div>}
+              <div className="field"><label className="field-label" htmlFor="download-name">Nama file (opsional)</label><input id="download-name" className="control" value={name} onChange={(event) => setName(event.target.value)} placeholder="otomatis dari judul video" /></div>
+            </>}
+
+            <div className="button-row">
+              <button className="primary-button" type="submit" disabled={busy || currentJobActive || uploading || (feature === "video" && !uploaded && videoBatchUploads.length === 0) || (feature === "photo" && !uploaded) || (feature === "transcription" && transcriptionSource === "file" && !transcriptionUpload?.id)}>
+                {busy || currentJobActive ? <><LoaderCircle size={16} className="spin" /> Sedang diproses</> : <><WandSparkles size={16} />{featureAction(feature)}</>}
+              </button>
+              {currentJobActive && <button className="danger-button" type="button" onClick={cancelJob} aria-label="Batalkan proses"><X size={16} /></button>}
+            </div>
+            {error && job?.state !== "failed" && <div className="error-box" role="alert">{error}</div>}
+            {showResult && jobResult && <div className="success-box"><Check size={14} style={{ verticalAlign: "-3px", marginRight: 5 }} />{job?.state === "cancelled" ? "Dibatalkan · hasil sebagian" : job?.state === "failed" ? "Gagal" : job?.state === "partial" ? "Sebagian selesai" : "Selesai"}{jobResult.items ? ` · ${jobResult.items.filter((item) => item.status === "completed").length}/${jobResult.items.length} video berhasil` : jobResult.title ? " · " + jobResult.title : ""}{jobResult.words ? " · " + jobResult.words + " kata" : ""}{jobResult.images ? " · " + jobResult.images + " foto" : ""}</div>}
+            {showResult && jobResult?.notice && <p className="field-hint">{jobResult.notice}</p>}
+            <div className="privacy-note"><ShieldCheck size={15} />Hasil dan riwayat disimpan sementara di cache lokal maksimal 7 hari. Simpan salinan file hanya dengan menekan tombol unduh.</div>
+          </div>
+
+          <div className="result-column">
+            <div className="result-heading">
+              <h3>Pratinjau &amp; hasil</h3>
+              <span className="result-meta">
+                {jobResult && showResult
+                  ? (job?.state === "failed" ? "Rincian kegagalan" : "Siap disimpan")
+                  : uploading
+                  ? "Menyiapkan pratinjau media"
+                  : feature === "download" && mediaCapture
+                  ? "Deteksi halaman aktif"
+                  : busy || (job && job.kind === feature && !showResult)
+                  ? "Konsol pemrosesan aktif"
+                  : "Hasil akan muncul di sini"}
+              </span>
+            </div>
+
+            {uploading ? (
+              <div className="media-capture-status" role="status" aria-live="polite">
+                <div className="media-capture-icon"><LoaderCircle size={22} className="spin" /></div>
+                <b>{uploadProgress !== null && uploadProgress < 1 ? "Mengunggah file" : "Menyiapkan pratinjau media"}</b>
+                <p>{uploadProgress !== null && uploadProgress < 1 ? `${Math.round(uploadProgress * 100)}% file terkirim` : "File terkirim. Backend sedang membaca media dan membuat pratinjau."}</p>
+                <span>Waktu berjalan · {String(Math.floor(uploadElapsed / 60)).padStart(2, "0")}:{String(uploadElapsed % 60).padStart(2, "0")}</span>
+                <div className={`processing-track ${uploadProgress === null || uploadProgress >= 1 ? "is-indeterminate" : ""}`}><span style={uploadProgress !== null && uploadProgress < 1 ? { width: `${uploadProgress * 100}%` } : undefined} /></div>
+              </div>
+            ) : busy || (job && job.kind === feature && !showResult) ? (
+              <TerminalProcessingView
+                job={job}
+                busy={busy}
+                featureTitle={currentFeature.label}
+                hasPartialResult={Boolean(job?.result?.items?.length)}
+                onViewResult={() => setShowResult(true)}
+                onCancel={cancelJob}
+              />
+            ) : feature === "download" && mediaCapture ? (
+              <div className="media-capture-status" role="status" aria-live="polite">
+                <div className="media-capture-icon">{["failed", "cancelled"].includes(mediaCapture.state) ? <X size={22} /> : mediaCapture.state === "waiting" ? <Monitor size={22} /> : <LoaderCircle size={22} className="spin" />}</div>
+                <b>{mediaCapture.state === "waiting" ? "Halaman siap diputar" : mediaCapture.state === "found" ? "Sumber video terdeteksi" : mediaCapture.state === "failed" ? "Halaman tidak dapat dibuka" : "Membuka halaman video"}</b>
+                <p>{mediaCapture.message}</p>
+                <span>{mediaCapture.state === "waiting" ? "Tekan Play di jendela browser yang terbuka." : mediaCapture.state === "found" ? "Pilih sumber media di panel tautan untuk melanjutkan." : "Menunggu respons website…"} · {String(Math.floor(captureElapsed / 60)).padStart(2, "0")}:{String(captureElapsed % 60).padStart(2, "0")}</span>
+                {!["waiting", "found", "failed", "cancelled"].includes(mediaCapture.state) && <div className="processing-track is-indeterminate"><span /></div>}
+              </div>
+            ) : showResult && jobResult ? (
+              <div>
+                <div className="result-nav-bar">
+                  <div className="result-status-pill">
+                    <Check size={14} strokeWidth={3} />
+                    <span>{job?.state === "failed" ? "Rincian kegagalan" : job?.state !== "completed" ? "Hasil sebagian tersedia" : "Hasil siap ditampilkan"}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-show-terminal"
+                    onClick={() => setShowResult(false)}
+                    title="Kembali ke tampilan terminal log"
+                  >
+                    <Terminal size={13} />
+                    <span>Lihat Log Terminal</span>
+                  </button>
+                </div>
+
+                {feature === "video" && jobResult.items ? (
+                  <div className="video-batch-results">{jobResult.items.map((item, index) => <article className="video-batch-result" key={`${item.filename}-${index}`}>
+                    <b>{item.filename}</b>
+                    {item.status === "completed" ? <>
+                      {item.preview_key && files?.[item.preview_key] && <video className="preview-video" src={fileUrl(files[item.preview_key])} controls playsInline preload="metadata" />}
+                      {item.result_key && <FileDownload file={files?.[item.result_key]} />}
+                    </> : <p className="error-box">Gagal diproses: {item.error || "Kesalahan tidak diketahui."}</p>}
+                  </article>)}</div>
+                ) : feature === "video" && files?.preview ? (
+                  <>
+                    <video className="preview-video" src={fileUrl(files.preview)} controls playsInline preload="metadata" />
+                    <FileDownload file={files.result} />
+                    <p className="field-hint">Pratinjau hanya menampilkan 5 detik pertama. File lengkap dapat disimpan lewat tombol di atas.</p>
+                  </>
+                ) : feature === "photo" && files?.result ? (
+                  <>
+                    <img className="preview-image" src={fileUrl(files.result)} alt="Hasil foto tanpa latar" />
+                    <FileDownload file={files.result} />
+                    {job?.id && <a className="secondary-button" href={`/image-studio/?photo_job=${encodeURIComponent(job.id)}`}><WandSparkles size={15} />Lanjut ke Image Studio</a>}
+                  </>
+                ) : feature === "download" && files?.result ? (
+                  <>
+                    <video className="preview-video" src={fileUrl(files.result)} controls playsInline preload="metadata" />
+                    <div className="result-meta result-size">{jobResult?.size ? (jobResult.size / 1048576).toFixed(1) + " MB" : ""}</div>
+                    <FileDownload file={files.result} />
+                  </>
+                ) : feature === "download" && files && jobResult?.images ? (
+                  <div className="photo-gallery">
+                    {Object.entries(files).map(([key, file], index) => (
+                      <article className="photo-card" key={key}>
+                        <img className="preview-image" src={fileUrl(file)} alt={`Foto ${index + 1}`} />
+                        <div className="photo-card-footer">
+                          <span>Foto {index + 1}</span>
+                          <a className="secondary-button" href={fileUrl(file, true)}><ArrowDownToLine size={15} />Unduh</a>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : feature === "transcription" && jobResult?.text ? (
+                  <>
+                    <TranscriptWorkspace jobId={job?.id ?? ""} jsonUrl={files?.json?.url} initialText={jobResult.text} filename={files?.txt?.filename?.replace(/\.txt$/i, "-koreksi.txt")} mediaUrl={transcriptionSource === "file" ? transcriptionUpload?.previewUrl : undefined} mediaType={transcriptionUpload?.mediaType} onLocalSourceDetected={markTranscriptionFileSource} />
+                    <p className="field-hint">File asli dari model:</p>
+                    <div className="file-links">
+                      {["txt", "srt", "vtt", "json"].map((key) => (
+                        <a className="file-link" href={fileUrl(files?.[key], true)} key={key}>
+                          <FileText size={14} />{key === "json" ? "JSON timestamp kata" : `${key.toUpperCase()} asli`}
+                        </a>
                       ))}
                     </div>
-                  ) : feature === "transcription" && jobResult?.text ? (
-                    <>
-                      <TranscriptWorkspace jobId={job?.id ?? ""} jsonUrl={files?.json?.url} initialText={jobResult.text} filename={files?.txt?.filename?.replace(/\.txt$/i, "-koreksi.txt")} mediaUrl={transcriptionSource === "file" ? transcriptionUpload?.previewUrl : undefined} mediaType={transcriptionUpload?.mediaType} onLocalSourceDetected={markTranscriptionFileSource} />
-                      <p className="field-hint">File asli dari model:</p>
-                      <div className="file-links">
-                        {["txt", "srt", "vtt", "json"].map((key) => (
-                          <a className="file-link" href={fileUrl(files?.[key], true)} key={key}>
-                            <FileText size={14} />{key === "json" ? "JSON timestamp kata" : `${key.toUpperCase()} asli`}
-                          </a>
-                        ))}
-                      </div>
-                    </>
-                  ) : null}
+                  </>
+                ) : null}
+              </div>
+            ) : (
+              <div className="empty-preview">
+                <div>
+                  <Monitor size={25} />
+                  <div>Pilih file atau masukkan tautan di sebelah kiri.<br />Pratinjau dan hasil akan tampil di area ini.</div>
                 </div>
-              ) : (
-                <div className="empty-preview">
-                  <div>
-                    <Monitor size={25} />
-                    <div>Pilih alat dan mulai pekerjaan.<br />Pratinjau akan tampil di area ini.</div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </form>
-          </section>
-        </div>
-      </>}
-      <footer className="footer">MYTOOLS · WORKSPACE LOKAL PRIBADI</footer>
-    </main>
+              </div>
+            )}
+          </div>
+        </form>
+      </section>
+    </StudioShell>
   );
 }
 

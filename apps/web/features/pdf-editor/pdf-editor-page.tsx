@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeft, CalendarDays, Download, ImagePlus, Redo2, ShieldCheck, Trash2, Type, Undo2, Upload } from "lucide-react";
+import { CalendarDays, Download, ImagePlus, Redo2, Trash2, Type, Undo2, Upload } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import { API } from "@/local-api";
 import { scanResultFile } from "@/features/document-scanner/scan-result";
 import { SignaturePad } from "@/features/signature-maker/signature-pad";
@@ -199,9 +199,16 @@ export default function PdfEditorPage() {
     finally { if (revision === version.current) setWorking(""); }
   }
 
-  return <div className="pe-shell"><header className="pe-top"><a href="/pdf-studio/"><ArrowLeft size={15} />Kembali ke PDF Studio</a><span><ShieldCheck size={15} />Dokumen diproses lokal</span></header>
-    <div className="mobile-nav"><ToolNavigation activeTool="pdf-studio" /></div><div className="pe-layout"><aside className="sidebar"><ToolNavigation activeTool="pdf-studio" /><div className="sidebar-tip"><strong>PDF asli tetap utuh</strong>Ekspor membuat file baru. PNG unggahan dibersihkan setelah job; hasil dan riwayat tersedia tujuh hari.</div></aside>
-      <main className="pe-main"><header className="pe-heading"><h1>Isi & tanda tangan PDF</h1><p>Tambahkan nama, tanggal, dan gambar tanda tangan. Pilih halaman, atur posisi, lalu ekspor PDF baru.</p></header>
+  return (
+    <StudioShell
+      activeTool="pdf-editor"
+      category="Dokumen"
+      title="Isi & tanda tangan PDF"
+      description="Tambahkan nama, tanggal, dan gambar tanda tangan. Pilih halaman, atur posisi, lalu ekspor PDF baru."
+      maxWidth="wide"
+      actions={<a className="secondary-button" href="/pdf-studio/">Kembali ke PDF Studio</a>}
+    >
+      <div className="pe-main">
         <section className="pe-upload-bar"><label><Upload size={18} /><b>{pdf ? "Ganti PDF" : "Pilih PDF"}</b><input aria-label="PDF untuk diisi" type="file" accept=".pdf" disabled={busy || !font} onChange={(event) => { void upload(event.target.files?.[0], "pdf"); event.target.value = ""; }} /><span>{pdf?.filename || "PDF biasa, maksimal 25 MB / 200 halaman"}</span></label><label><ImagePlus size={18} /><b>{signature ? "Ganti PNG tanda tangan" : "Pilih PNG tanda tangan"}</b><input aria-label="PNG tanda tangan" type="file" accept=".png" disabled={busy || !font} onChange={(event) => { void upload(event.target.files?.[0], "signature"); event.target.value = ""; }} /><span>{signature?.filename || "Opsional · PNG transparan · 5 MB / 4 MP"}</span></label></section>
         {!font && !fontError && <p role="status" className="pe-notice">Menyiapkan editor dan font pratinjau…</p>}
         {fontError && <p role="alert" className="pe-error">{fontError} <button type="button" onClick={() => setFontRetry((value) => value + 1)}>Coba muat font</button></p>}
@@ -243,7 +250,7 @@ export default function PdfEditorPage() {
         {job && <section className="pe-result" aria-live="polite"><h2>{job.state==="completed" ? "PDF selesai" : job.state==="failed" ? "Ekspor gagal" : job.state==="cancelled" ? "Dibatalkan" : "Mengekspor PDF"}</h2>{backup && !active && <button type="button" className="secondary-button pe-restore" disabled={busy} onClick={()=>void restoreDraft()}>Buka kembali draf</button>}<progress value={job.progress} max="1" aria-label="Progres ekspor PDF" /><p>{job.error || job.message}</p>{active && <button type="button" className="secondary-button" onClick={()=>{void request(`/api/jobs/${job.id}/cancel`,{method:"POST"}).catch((reason)=>setError(reason.message));}}>Batalkan ekspor</button>}
           {job.state==="completed" && job.result && <><p>{job.result.elements} elemen pada halaman {job.result.edited_pages.join(", ")} · {job.result.pages} halaman dokumen.</p>{job.result.files.preview && <figure><img src={API+`/api/jobs/${job.id}/files/preview`} alt={`Hasil halaman ${job.result.preview_page}`} /><figcaption>Pratinjau hasil halaman {job.result.preview_page}. Unduh PDF untuk memeriksa seluruh halaman.</figcaption></figure>}{job.result.files.result ? <a className="primary-button" href={API+`/api/jobs/${job.id}/files/result?download=true`}><Download size={16} />Unduh PDF</a> : <p className="pe-error">File hasil tidak tersedia di disk. Pilih ulang sumber untuk memproses kembali.</p>}<p className="pe-hint">{job.result.note} Untuk mengedit kembali, pilih ulang PDF hasil atau sumber.</p></>}
         </section>}
-      </main>
-    </div>
-  </div>;
+      </div>
+    </StudioShell>
+  );
 }

@@ -1,12 +1,11 @@
 "use client";
 
 import {
-  ArrowDownToLine, Check, ChevronRight, Database, ExternalLink,
-  FileSpreadsheet, FileText, Info, LoaderCircle, LockKeyhole, Monitor,
-  Scissors, ShieldCheck, Sparkles, Star, Terminal, WandSparkles, X
+  Check, Database, ExternalLink, FileSpreadsheet, FileText, Info,
+  LoaderCircle, ShieldCheck, Star, Terminal, WandSparkles, X
 } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import { TerminalProcessingView } from "@/components/terminal-processing-view";
 
 type FileResult = { url: string; filename: string };
@@ -59,9 +58,6 @@ function fileUrl(file?: FileResult, download = false) {
 }
 
 export default function ScrapingPage() {
-  const [gpu, setGpu] = useState<string | null>(null);
-  const [backendReady, setBackendReady] = useState(false);
-
   // Form states
   const [url, setUrl] = useState("");
   const [limit, setLimit] = useState(50);
@@ -81,14 +77,6 @@ export default function ScrapingPage() {
   const [showResult, setShowResult] = useState(false);
 
   useEffect(() => {
-    apiFetch(API + "/api/health")
-      .then(responseJson)
-      .then((data) => {
-        setGpu(data.gpu);
-        setBackendReady(true);
-      })
-      .catch(() => setBackendReady(false));
-
     // Remove plaintext written by earlier versions. Credentials now stay in memory by default.
     localStorage.removeItem("shopee_cookie");
 
@@ -186,48 +174,14 @@ export default function ScrapingPage() {
   const previewRows = jobResult?.preview_rows || [];
 
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <Scissors size={21} strokeWidth={2.3} />
-          </div>
-          <div>
-            <p className="brand-name">MyTools</p>
-            <p className="brand-caption">Studio lokal untuk pekerjaan media &amp; data</p>
-          </div>
-        </div>
-        <div className="local-status">
-          <span className={"status-dot " + (backendReady ? "" : "offline")} />
-          {gpu || (backendReady ? "Backend lokal aktif" : "Menghubungkan…")}
-        </div>
-      </header>
-
-      <div className="mobile-nav"><ToolNavigation activeTool="scraping" /></div>
-      <div className="workspace">
-        <aside className="sidebar">
-          <ToolNavigation activeTool="scraping" />
-          <div className="sidebar-tip">
-            <strong>
-              <LockKeyhole size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
-              Scraping Lokal &amp; Aman
-            </strong>
-            Data ulasan diproses dan disimpan langsung di PC Anda tanpa melalui server perantara.
-          </div>
-        </aside>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2 className="panel-title">Scraping Ulasan Produk Shopee</h2>
-              <p className="panel-description">
-                Ekstrak ulasan pembeli secara akurat, lengkap dengan rating bintang, varian produk, foto pembeli, dan respon penjual ke format CSV &amp; JSON.
-              </p>
-            </div>
-            <ChevronRight size={18} color="#a0aaa5" />
-          </div>
-
-          <form onSubmit={startScraping} className="panel-body">
+    <StudioShell
+      activeTool="scraping"
+      category="Riset & Data"
+      title="Scraping ulasan Shopee"
+      description="Ekstrak ulasan pembeli lengkap dengan rating bintang, varian produk, foto pembeli, dan respon penjual ke format CSV & JSON."
+    >
+      <section className="panel">
+        <form onSubmit={startScraping} className="panel-body">
             <div className="form-column">
               <div className="field">
                 <label className="field-label" htmlFor="shopee-url">
@@ -352,20 +306,20 @@ export default function ScrapingPage() {
                   <button
                     type="button"
                     className="text-button"
-                    style={{ fontSize: 11, marginBottom: 7, color: "var(--accent-dark)", background: "transparent", border: 0, cursor: "pointer" }}
+                    style={{ fontSize: 12, marginBottom: 6, color: "var(--accent-dark)", background: "transparent", border: 0, cursor: "pointer", fontWeight: 600 }}
                     onClick={() => setShowCookieGuide(!showCookieGuide)}
                   >
-                    <Info size={12} style={{ verticalAlign: "-2px", marginRight: 3 }} />
+                    <Info size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
                     {showCookieGuide ? "Tutup panduan" : "Cara dapatkan cookie"}
                   </button>
                 </div>
                 {showCookieGuide && (
-                  <div style={{ padding: 12, marginBottom: 10, borderRadius: 10, background: "#f0fdf9", border: "1px solid #ccfbf1", fontSize: 11.5, lineHeight: 1.6, color: "#134e4a" }}>
+                  <div style={{ padding: 12, marginBottom: 10, borderRadius: 10, background: "var(--accent-soft)", border: "1px solid #cce7e2", fontSize: 12.5, lineHeight: 1.6, color: "var(--accent-dark)" }}>
                     <strong>Panduan Cepat Salin Cookie Shopee:</strong><br />
                     1. Buka <code>shopee.co.id</code> di Chrome / Edge Anda tempat Anda sudah login akun Shopee.<br />
                     2. Buka link produk ini, tekan <b>F12</b> ➔ Masuk tab <b>Network</b> ➔ Refresh halaman.<br />
                     3. Klik salah satu request (misal ke <code>shopee.co.id</code>) ➔ Di panel kanan cari <b>Request Headers</b> ➔ Salin nilai <b>Cookie</b> dan tempel ke bawah ini.<br />
-                    <span style={{ color: "#0d9488" }}><i>Cookie dipakai untuk pekerjaan ini kecuali Anda memilih penyimpanan lokal.</i></span>
+                    <span style={{ color: "var(--muted)" }}><i>Cookie dipakai untuk pekerjaan ini kecuali Anda memilih penyimpanan lokal.</i></span>
                   </div>
                 )}
                 <input
@@ -376,9 +330,9 @@ export default function ScrapingPage() {
                   onChange={(e) => setCookie(e.target.value)}
                   placeholder="Tempel string Cookie di sini (SPC_EC=...; SPC_F=...; _sapid=...)"
                 />
-                <label><input type="checkbox" checked={useSavedCookie} onChange={(event) => setUseSavedCookie(event.target.checked)} /> Simpan atau gunakan cookie tersimpan di PC ini</label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 8, fontSize: 13, color: "var(--text-soft)" }}><input type="checkbox" checked={useSavedCookie} onChange={(event) => setUseSavedCookie(event.target.checked)} style={{ accentColor: "var(--accent)" }} /> Simpan atau gunakan cookie tersimpan di PC ini</label>
                 <p className="field-hint">Jika dipilih, cookie disimpan dalam file lokal. Kosongkan kolom untuk memakai sesi yang pernah disimpan.</p>
-                <button type="button" className="text-button" disabled={busy} onClick={forgetSession}>Lupakan sesi tersimpan</button>
+                <button type="button" className="text-button" style={{ marginTop: 4, padding: 0, background: "transparent", border: 0, color: "var(--accent-dark)", fontSize: 12.5, fontWeight: 600 }} disabled={busy} onClick={forgetSession}>Lupakan sesi tersimpan</button>
               </div>
 
               <div className="field">
@@ -642,11 +596,9 @@ export default function ScrapingPage() {
                 </div>
               )}
             </div>
-          </form>
-        </section>
-      </div>
-      <footer className="footer">MYTOOLS · WORKSPACE LOKAL PRIBADI</footer>
-    </main>
+        </form>
+      </section>
+    </StudioShell>
   );
 }
 

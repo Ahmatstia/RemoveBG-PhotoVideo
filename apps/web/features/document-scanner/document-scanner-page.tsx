@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowUp, Download, FileText, RotateCw, ScanLine, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, FileText, RotateCw, ScanLine, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { API, apiFetch } from "@/local-api";
-import { ToolNavigation } from "@/components/tool-navigation";
+import { StudioShell } from "@/components/studio-shell";
 import "./document-scanner.css";
 
 type Point = [number, number];
@@ -166,11 +166,15 @@ export default function DocumentScannerPage() {
     finally{if(current===version.current)setPhase("");}
   }
   const fileUrl=(key:string,download=false)=>API+"/api/jobs/"+job!.id+"/files/"+key+(download?"?download=1":"");
-  return <div className="ds-shell">
-    <header className="ds-top"><a href="/"><ArrowLeft size={15}/>Kembali ke MyTools</a><span><ShieldCheck size={15}/>Dokumen diproses lokal</span></header>
-    <div className="mobile-nav"><ToolNavigation activeTool="document-scan"/></div>
-    <div className="ds-layout"><aside className="sidebar"><ToolNavigation activeTool="document-scan"/><div className="sidebar-tip"><strong>Dari foto menjadi dokumen</strong>Tentukan sudut, periksa tulisan, lalu ekspor. Foto asli tetap utuh.</div></aside>
-    <main className="ds-main"><header className="ds-heading"><h1>Scan Dokumen</h1><p>Luruskan foto ijazah, surat, atau catatan. Tentukan empat sudut dokumen, perjelas tampilannya, lalu susun menjadi PDF.</p></header>
+  return (
+    <StudioShell
+      activeTool="document-scan"
+      category="Dokumen"
+      title="Scan Dokumen"
+      description="Luruskan foto ijazah, surat, atau catatan. Tentukan empat sudut dokumen, perjelas tampilannya, lalu susun menjadi PDF."
+      maxWidth="wide"
+    >
+      <div className="ds-main">
       <label className="ds-upload"><Upload size={23}/><span><b>{pages.length?"Tambahkan foto halaman":"Pilih foto dokumen"}</b><small>JPG, PNG, WebP diam · Maks. 10 foto, 25 MB/file, 100 MB total · 20 MP/foto</small></span><input aria-label="Foto dokumen" type="file" accept=".jpg,.jpeg,.png,.webp" multiple disabled={busy} onChange={event=>{void uploadFiles(Array.from(event.target.files??[]));event.target.value="";}}/></label>
       {phase&&<p className="ds-status" role="status">{phase}</p>}
       {error&&<p className="ds-error" role="alert">{error}</p>}
@@ -194,6 +198,7 @@ export default function DocumentScannerPage() {
         {backup&&!active&&<button type="button" className="ds-discard" disabled={busy} onClick={()=>{setBackup(null);setError("");}}>Buang draf scan</button>}
       </section>}
       <p className="ds-footnote">Maks. 8.192 piksel per sisi foto. Hasil diperkecil bila perlu ke sisi terpanjang 3.000 piksel dan maksimal 40 MP total. Draf hanya berada di tab ini; unduh hasil sebelum menutupnya. Salinan unggahan dibersihkan setelah ekspor; hasil mengikuti retensi tujuh hari. Pelurusan tidak dapat memulihkan tulisan buram atau bagian yang tidak terfoto.</p>
-    </main></div>
-  </div>;
+      </div>
+    </StudioShell>
+  );
 }
