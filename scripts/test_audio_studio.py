@@ -51,7 +51,7 @@ def main():
            "PYTHONPATH": str(stage / "apps/api/src"), "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1"}
     errors = []; external = []
     with (stage / "startup.log").open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(["npm.cmd", "start"], cwd=web, env=env, stdout=log, stderr=subprocess.STDOUT,
+        process = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stage / "run.ps1"), "-Mode", "Use"], cwd=web, env=env, stdout=log, stderr=subprocess.STDOUT,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             deadline = time.monotonic() + 150
@@ -77,16 +77,22 @@ def main():
                 context.route("**/*", route)
                 page = context.new_page(); page.set_default_timeout(25000)
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(url + "/audio-studio/")
+                page.on("dialog", lambda dialog: dialog.accept())
+                page.goto(url + "/audio-studio/video-ke-audio/")
 
                 def tool(label):
-                    page.locator(".as-tools button").filter(has=page.get_by_text(label, exact=True)).click()
+                    if page.locator(".studio-sidebar").is_visible():
+                        page.locator(".studio-sidebar").get_by_role("link", name=label, exact=True).click()
+                    else:
+                        page.get_by_role("button",name="Buka daftar alat",exact=True).click()
+                        page.get_by_role("dialog",name="Navigasi alat kerja",exact=True).get_by_role("link",name=label,exact=True).click()
 
                 def upload(path):
+                    expect(page.get_by_label("File audio atau video", exact=True)).to_be_enabled()
                     page.get_by_label("File audio atau video", exact=True).set_input_files(str(path))
                     expect(page.locator(".as-source-info b")).to_have_text(path.name)
                     expect(page.get_by_label("File audio atau video", exact=True)).to_be_enabled()
-                    assert not page.locator(".as-main > .as-error").count()
+                    assert not page.locator(".as-error[role=alert]").count()
 
                 def output(button, output_format):
                     page.get_by_role("button", name=button, exact=True).click()
@@ -143,11 +149,13 @@ def main():
 
                 tool("Video ke audio"); upload(source)
                 expect(page.get_by_role("button", name="Ambil audio dari video", exact=True)).to_be_disabled()
-                tool("Konversi audio")
+                tool("Konversi audio"); upload(source)
+                expect(page.get_by_label("File audio atau video", exact=True)).to_be_enabled()
                 page.get_by_label("File audio atau video", exact=True).set_input_files(str(bad))
-                page.locator(".as-main > .as-error").wait_for()
+                page.locator(".as-error[role=alert]").wait_for()
                 assert page.locator(".as-source-info b").inner_text() == source.name
                 upload(source)
+                page.get_by_label("Format audio", exact=True).select_option("m4a")
                 output("Konversi audio", "m4a")
                 assert not errors, errors
 
@@ -171,8 +179,8 @@ def main():
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.screenshot(path=str(stage / "audio-mobile.png"), full_page=True)
-                page.goto(url + "/audio-studio/?job=missing-synthetic-job")
-                page.locator(".as-main > .as-error").wait_for()
+                page.goto(url + "/audio-studio/konversi/?job=missing-synthetic-job")
+                page.locator(".as-error[role=alert]").wait_for()
                 tool("Konversi audio"); upload(source)
                 def missing_file(route):
                     response = route.fetch()
@@ -181,7 +189,7 @@ def main():
                     route.fulfill(response=response, json=data)
                 context.route("**/api/jobs/" + completed_url.split("job=")[1], missing_file)
                 page.goto(completed_url)
-                page.locator(".as-main > .as-error").filter(has_text="tidak tersedia di disk").wait_for()
+                page.locator(".as-error[role=alert]").filter(has_text="tidak tersedia di disk").wait_for()
                 assert not page.locator(".as-result").count()
                 context.unroute("**/api/jobs/" + completed_url.split("job=")[1], missing_file)
                 assert not errors, errors

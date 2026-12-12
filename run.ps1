@@ -62,8 +62,13 @@ if ($Mode -eq 'Development') {
     exit 0
 }
 
-if (-not (Test-Path (Join-Path $webPath 'out/index.html'))) {
-    throw 'Frontend build belum dibuat. Jalankan npm run build dari apps/web.'
+$localIndex = Join-Path $webPath 'out/index.html'
+$localInputs = @('app', 'features', 'components', 'public', 'next.config.ts', 'local-api.ts', 'package.json') | ForEach-Object { Join-Path $webPath $_ }
+$newestInput = Get-ChildItem -LiteralPath $localInputs -File -Recurse -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not (Test-Path $localIndex) -or ($newestInput -and $newestInput.LastWriteTime -gt (Get-Item $localIndex).LastWriteTime)) {
+    Write-Host 'Membangun frontend lokal terbaru agar perubahan desain dan fitur ikut tersedia…'
+    & npm.cmd --prefix $webPath run build:local
+    if ($LASTEXITCODE -ne 0) { throw 'Build lokal gagal. Periksa pesan di atas; frontend lama tidak dijalankan.' }
 }
 
 $usePort = if ($env:MYTOOLS_PORT) { [int]$env:MYTOOLS_PORT } else { 7860 }

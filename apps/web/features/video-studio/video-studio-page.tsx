@@ -2,6 +2,8 @@
 
 import { Clapperboard, Download, Play, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { operationHref } from "@/features/tool-catalog/hierarchy";
+import { useClientReady, useDraftWarning } from "@/components/use-draft-warning";
 import { StudioShell } from "@/components/studio-shell";
 import { API, apiFetch } from "@/local-api";
 import { DEFAULT_FRAMING, FRAMING_RATIOS, type FramingSettings, framingGeometry } from "./framing";
@@ -29,8 +31,8 @@ const time = (seconds: number) => {
 };
 function discard(item: Uploaded | null) { if (item) void request("/api/uploads/" + item.id, { method: "DELETE" }).catch(() => {}); }
 
-export default function VideoStudioPage() {
-  const [operation, setOperation] = useState<Operation>("trim");
+export default function VideoStudioPage({ initialOperation = "trim" }: { initialOperation?: Operation }) {
+  const [operation, setOperation] = useState<Operation>(initialOperation);
   const [source, setSource] = useState<Uploaded | null>(null);
   const [framing, setFraming] = useState<FramingSettings>(DEFAULT_FRAMING);
   const [preset, setPreset] = useState<Preset>("balanced");
@@ -48,11 +50,18 @@ export default function VideoStudioPage() {
   const player = useRef<HTMLVideoElement>(null);
   const outputPlayer = useRef<HTMLVideoElement>(null);
   const active = !!job && ["queued", "running"].includes(job.state);
-  const busy = active || uploading || starting;
+  const ready = useClientReady();
+  const busy = !ready || active || uploading || starting;
   const result = job?.state === "completed" && job.result?.files?.result ? job.result : undefined;
   const trimDuration = Number(end) - Number(start);
   const validRange = operation !== "trim" || (!!start.trim() && !!end.trim() && Number.isFinite(trimDuration) && Number(start) >= 0 && trimDuration >= Math.max(.1, 1 / (source?.details.fps ?? 30)) && Number(end) <= (source?.details.duration ?? 0));
 
+  useDraftWarning(busy || !!source);
+  useEffect(() => {
+    if (operation === initialOperation) return;
+    const destination = operationHref("video", operation);
+    if (destination) window.location.replace(destination + (job ? "?job=" + encodeURIComponent(job.id) : ""));
+  }, [operation, initialOperation, job?.id]);
   useEffect(() => () => { version.current++; discard(staged.current); }, []);
   useEffect(() => {
     const media = [player.current, outputPlayer.current];
@@ -101,11 +110,6 @@ export default function VideoStudioPage() {
     return () => clearInterval(timer);
   }, [previewing, end]);
 
-  function selectTool(next: Operation) {
-    if (busy) return;
-    version.current++; setOperation(next); setJob(null); setError("");
-    window.history.replaceState(null, "", "/video-studio/");
-  }
   async function upload(file?: File) {
     if (!file || busy) return;
     if (!file.size || file.size > 500 * 1048576) { setError("Pilih video yang tidak kosong dan maksimal 500 MB."); return; }
@@ -117,11 +121,12 @@ export default function VideoStudioPage() {
       if (current !== version.current) { discard(uploaded); return; }
       discard(staged.current); staged.current = uploaded;
       setSource(uploaded); setJob(null); setFraming((previous) => ({ ...previous, position_x: 50, position_y: 50 })); setStart("0"); setEnd(String(uploaded.details.duration)); setPlayerError(false);
-      window.history.replaceState(null, "", "/video-studio/");
+      window.history.replaceState(null, "", operationHref("video", operation) ?? "/video-studio/");
     } catch (reason) { if (current === version.current) setError(reason instanceof Error ? reason.message : "Video tidak dapat dibaca."); }
     finally { if (current === version.current) setUploading(false); }
   }
   useEffect(() => {
+    if (!ready) return;
     const params = new URLSearchParams(window.location.search), id = params.get("presentation_job");
     if (!id || params.has("job")) return;
     const current = version.current, controller = new AbortController(); setUploading(true);
@@ -139,7 +144,7 @@ export default function VideoStudioPage() {
       } catch (reason) { if (!controller.signal.aborted && current === version.current) { setUploading(false); setError(reason instanceof Error ? reason.message : "Rekaman belum dapat dibuka."); } }
     }
     void receive(); return () => controller.abort();
-  }, []);
+  }, [ready]);
   async function run() {
     if (!source || busy || !validRange) return;
     player.current?.pause(); setPreviewing(false); setStarting(true); setError(""); setResultPlayerError(false);
@@ -148,7 +153,7 @@ export default function VideoStudioPage() {
     try {
       const accepted = await request<Job>("/api/jobs", { method: "POST", body: form });
       staged.current = null; setSource(null); setJob(accepted);
-      window.history.replaceState(null, "", "/video-studio/?" + new URLSearchParams({ job: accepted.id }));
+      window.history.replaceState(null, "", (operationHref("video", operation) ?? "/video-studio/") + "?" + new URLSearchParams({ job: accepted.id }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Pekerjaan belum dapat dimulai."); }
     finally { setStarting(false); }
   }
@@ -172,10 +177,11 @@ export default function VideoStudioPage() {
     <StudioShell
       activeTool="video-studio"
       category="Media"
-      title="Video Studio"
-      description="Potong, perkecil ukuran, atau atur bingkai video, lalu simpan hasilnya sebagai MP4."
+      title={TOOLS.find(item => item[0] === operation)![1]}
+      description={TOOLS.find(item => item[0] === operation)![2]}
+      activeFeature={`video-${operation}`}
+      navDisabled={busy}
     >
-      <div className="vs-tools" role="group" aria-label="Alat video">{TOOLS.map(([id, title, description]) => <button key={id} type="button" disabled={busy} aria-pressed={operation === id} onClick={() => selectTool(id)}><b>{title}</b><span>{description}</span></button>)}</div>
       <section className="vs-workspace" aria-label={TOOLS.find((tool) => tool[0] === operation)![1]}>
         <div className="vs-source"><h2>Pratinjau sumber</h2><label className="vs-upload"><Upload size={25} /><b>{uploading ? "Mengunggah dan memeriksa video…" : source ? "Ganti video" : "Pilih video"}</b><span>MP4, MOV, MKV, AVI, WebM<br />Maksimal 500 MB / 30 menit · SDR hingga 4K / 60 fps</span><input aria-label="File Video Studio" type="file" disabled={busy} accept=".mp4,.mov,.mkv,.avi,.webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
           {source ? <div className="vs-source-info"><b>{source.filename}</b><p>{time(source.details.duration)} · {size(source.details.size)} · {source.details.width}×{source.details.height} · {source.details.fps.toFixed(2)} fps · {source.details.has_audio ? "Dengan audio" : "Tanpa audio"}</p>{operation === "reframe" ? <FramingPreview source={source.details} settings={framing} onChange={setFraming} videoRef={player} disabled={busy || playerError} onError={setError}>{sourceVideo}</FramingPreview> : sourceVideo}<small>{playerError ? "Browser tidak mendukung pratinjau sumber ini. Isi rentang secara manual; hasil MP4 dapat diputar setelah selesai." : "Putar dan geser posisi untuk menentukan bagian yang ingin disimpan."}</small></div> : <div className="vs-source-empty"><Clapperboard size={40} /><p>{active ? "Video sedang diproses. Hasil tetap dapat dibuka melalui Pekerjaan terbaru saat berpindah halaman." : "Pilih video dari perangkatmu. Pemrosesan berlangsung di PC ini."}</p></div>}

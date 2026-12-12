@@ -43,7 +43,7 @@ def main():
     env={**os.environ,"MYTOOLS_PORT":str(port),"MYTOOLS_OPEN_BROWSER":"0","TMP":str(scratch),"TEMP":str(scratch),"PYTHONPATH":str(stage/"apps/api/src"),"PYTHONDONTWRITEBYTECODE":"1","HF_HUB_OFFLINE":"1"}
     errors=[];external=[]
     with (stage/"startup.log").open("w",encoding="utf-8") as log:
-        process=subprocess.Popen(["npm.cmd","start"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
+        process=subprocess.Popen(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(stage/"run.ps1"),"-Mode","Use"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
         try:
             deadline=time.monotonic()+150
             while time.monotonic()<deadline:
@@ -61,8 +61,8 @@ def main():
                 context.route("**/*",route);context.add_init_script(SOURCES)
                 context.add_init_script("""(()=>{if(navigator.mediaDevices){window.displayRequests=0;const prior=navigator.mediaDevices.getDisplayMedia;navigator.mediaDevices.getDisplayMedia=function(){window.displayRequests++;return prior.apply(this,arguments);};}const now=performance.now.bind(performance);window.practiceOffset=0;performance.now=()=>now()+window.practiceOffset;})();""")
                 page=context.new_page();page.set_default_timeout(30000);page.on("pageerror",lambda reason:errors.append(str(reason)));page.on("dialog",lambda dialog:dialog.accept())
-                page.goto(url+"/presentation-studio/");page.get_by_role("button",name="Latihan presentasi",exact=True).click()
-                panel=page.get_by_role("region",name="Latihan presentasi",exact=True);expect(panel).to_be_visible();assert "practice=1" in page.url
+                page.goto(url+"/presentation-studio/latihan/")
+                panel=page.get_by_role("region",name="Latihan presentasi",exact=True);expect(panel).to_be_visible();assert "/presentation-studio/latihan/" in page.url
                 expect(page.get_by_role("heading",name="Rekam latihanmu dengan webcam",exact=True)).to_be_visible()
                 target=panel.get_by_label("Target durasi latihan (menit)",exact=True)
                 for invalid in ("","0","31","0.75"):
@@ -101,8 +101,7 @@ def main():
                 target.fill("5");expect(panel.get_by_label("Ringkasan latihan",exact=True)).to_contain_text("target 00:30")
                 # Switching mode preserves text; a running manual timer pauses while hidden.
                 panel.get_by_role("button",name="Mulai latihan lagi",exact=True).click();page.wait_for_timeout(400)
-                page.get_by_role("button",name="Rekam biasa",exact=True).click();page.wait_for_timeout(400)
-                page.get_by_role("button",name="Latihan presentasi",exact=True).click();expect(panel.get_by_role("button",name="Lanjutkan latihan",exact=True)).to_be_visible()
+                panel.get_by_role("button",name="Jeda latihan",exact=True).click();expect(panel.get_by_role("button",name="Lanjutkan latihan",exact=True)).to_be_visible()
                 panel.get_by_role("button",name="Selesai latihan",exact=True).click()
                 panel.locator(".tp-editor summary").click();assert script.input_value()==SCRIPT
                 script.fill("<b>TEKS BIASA, BUKAN HTML</b>\n"+SCRIPT)

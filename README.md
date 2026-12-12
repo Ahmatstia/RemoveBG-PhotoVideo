@@ -4,15 +4,48 @@ Web app Windows lokal untuk menghapus latar video/foto, membuat transkrip multil
 
 ## Menemukan alat di beranda
 
-Buka `/`, lalu gunakan **Temukan alat untuk pekerjaanmu**. Katalog memuat 17 alat/pintasan yang sudah tersedia, termasuk Foto maksimal 500 KB, Latihan presentasi, PDF, tanda tangan, OCR, dan analisis ulasan.
+Buka `/`, lalu gunakan pencarian pada katalog beranda. Beranda menampilkan 12 studio/alat mandiri; pencarian juga mencakup 24 fitur di dalam studio. Fitur tidak ditampilkan sebagai pintu masuk terpisah dari studionya pada katalog awal.
 
 1. Ketik kebutuhan seperti **foto 500 KB**, **gabung PDF**, **rekam presentasi**, **ambil teks**, atau **ulasan Shopee**. Pencarian memakai nama/deskripsi/kata kunci, tidak membedakan huruf besar atau aksen, dan menyamakan `500 KB` dengan `500kb`. Ini pencarian kata kunci, bukan chatbot; gunakan istilah lain jika belum cocok.
-2. Filter **Media**, **Dokumen**, atau **Riset & Data** bila diperlukan. Kata pencarian dan kategori berlaku bersama. **Hapus pencarian** mempertahankan kategori; **Tampilkan semua** menghapus keduanya. Bila hasil kosong, tersedia petunjuk dan tombol reset.
-3. Buka **Cara pakai singkat** untuk panduan tiga langkah, lalu **Buka alat**. Foto 500 KB dan latihan presentasi langsung membuka mode terkait. Pilihan alat media di beranda memindahkan fokus ke formulir tanpa memuat ulang halaman; memilih alat yang sama mempertahankan sumber yang sudah dipilih.
+2. Filter **Produksi Media**, **Dokumen**, atau **Riset & Data** bila diperlukan. Kata pencarian dan kategori berlaku bersama. **Hapus pencarian** mempertahankan kategori. Pada halaman kategori, reset pencarian tetap berada di kategori tersebut.
+3. Klik studio, lalu pilih halaman fiturnya. Pencarian kebutuhan spesifik langsung menampilkan halaman fitur beserta nama studio; kecocokan judul fitur diutamakan. **Cari alat** atau Ctrl+K membuka pencarian cepat.
 
-Katalog bisa dilipat. URL `?tool=...` dan `?job=...` membuka ruang kerja dengan katalog tertutup supaya proses/hasil tetap mudah ditemukan. Pilihan pada navigasi media memperbarui URL alat. Selama unggahan atau pekerjaan media aktif, pembukaan alat dari katalog dikunci; pencarian/panduan masih bisa dipakai. Pencarian dibatasi 160 karakter, berjalan di browser, dan tidak disimpan atau dikirim sebagai permintaan API. Mengetik, menyaring, atau membaca panduan tidak menjalankan pemrosesan.
+Hierarki navigasi: **Beranda → kategori → studio → fitur**. Beranda memiliki sidebar seluruh kategori; halaman kategori dan alat mandiri memiliki sidebar kategori tersebut. Di dalam studio, sidebar hanya menampilkan ringkasan dan fitur-fitur studio itu, dengan tautan **Ganti studio**. Sidebar mobile memakai drawer dengan fokus keyboard dan Escape. Transkripsi serta Unduh media tetap mandiri di Produksi Media; OCR, Scan Dokumen dan Sensor Data Pribadi tetap mandiri di Dokumen.
 
-Verifikasi katalog: build static export, TypeScript, pemeriksaan model pencarian, `scripts/test_tool_catalog.py`, dan seluruh regresi browser `scripts/test_image_studio.py` lulus. Pengujian mencakup 17 tujuan halaman/mode, panduan, Unicode/satuan, filter gabungan, hasil kosong/reset, keyboard, sumber foto yang bertahan, URL/riwayat aktif, penguncian saat unggahan/pekerjaan, serta tata letak 320–1440 px. Semua respons API dan gambar pada tes ini sintetis di server statis sementara; pemrosesan GPU, layanan luar dan keseluruhan engine fitur tidak diuji ulang. Backend/dependency tidak berubah.
+Sidebar memakai ikon yang sama dengan katalog. Panah kanan pada studio menunjukkan halaman pilihan fitur; panah pada judul kategori/studio membuka atau menutup daftar. Fitur anak ditampilkan menjorok dengan garis hierarki, dan halaman aktif ditandai aksen teal. Tidak ada angka jumlah fitur pada sidebar. Menu panjang dapat digulir pada desktop maupun drawer mobile; Tab tetap berada di menu ketika kelompok ditutup.
+
+Halaman kategori: `/produksi-media/`, `/dokumen/`, `/riset-data/`. Contoh halaman fitur: `/video-studio/potong/`, `/video-studio/hapus-latar/`, `/image-studio/resize/`, `/image-studio/kompres/`, `/audio-studio/potong/`, `/pdf-studio/gabung/`, `/presentation-studio/latihan/`. Ringkasan studio tidak lagi memuat formulir gabungan. Tiap halaman memiliki judul tab, breadcrumb dan menu aktif yang sesuai.
+
+Perpindahan halaman membuka ruang kerja fitur tujuan. Sumber/draf yang belum disimpan memicu peringatan meninggalkan halaman; batalkan untuk mempertahankannya, atau unduh hasil lebih dahulu. Draf tidak otomatis berpindah antarfitur. Memilih ulang menu aktif mempertahankan halaman dan sumber. Saat unggahan/pekerjaan aktif, navigasi dikunci; rekaman tetap memiliki cadangan browser sesuai aturan sebelumnya. Input file baru diaktifkan setelah halaman siap menerima peristiwa input.
+
+URL lama `/?tool=video`, `/?tool=photo`, `/?tool=transcription`, `/?tool=download` dan `?category=...` diteruskan ke halaman baru. `/image-studio/?mode=target` dan `/presentation-studio/?practice=1` tetap bekerja. Riwayat studio `?job=...` dibuka pada fitur sesuai hasilnya; pekerjaan lama yang masih berjalan tanpa informasi operasi tetap ditampilkan sampai hasil siap. Tidak memindahkan atau mengubah data backend.
+
+Verifikasi hierarki: `scripts/test_studio_hierarchy.py` (`test_tool_catalog.py` tetap menjadi pintasan) memeriksa 36 entri studio/fitur, 12 pintu masuk awal, scope sidebar/breadcrumb, formulir terpisah, pencarian, sumber yang bertahan saat navigasi dibatalkan, menu aktif, legacy/job URL, penguncian upload/job, drawer mobile dan lebar 320–1440 px. Regresi browser Image/Video/Audio/PDF Studio serta latihan presentasi memakai media sintetis dan memeriksa hasil unduhan, bukan hanya tampilan. Suite backend: 379 tes lulus; satu warning deprecation Starlette/AnyIO existing. GPU/model nyata, layanan produksi dan perangkat fisik tidak digunakan.
+
+Untuk memeriksa server development yang sedang berjalan, gunakan `.venv/Scripts/python.exe -B scripts/test_studio_hierarchy.py --base-url http://127.0.0.1:3000`. Ini menguji SSR dan navigasi browser pada Next dev; permintaan API browser tetap ditangani fixture sintetis. Setelah perubahan besar pada ekspor modul, error runtime yang bertahan meski source benar perlu diperiksa pada server dev juga; mulai ulang frontend sebelum menguji lagi. Jangan membersihkan cache build selagi frontend masih berjalan.
+
+## Menjalankan versi lokal setelah redesain
+
+- **`npm start` dari root** atau **`./run.ps1 -Mode Use`**: frontend statis dan backend Python pada alamat lokal yang sama (default `http://127.0.0.1:7860`). Runner membuat `build:local` bila output belum ada atau sumber lebih baru, sehingga build lama tidak diam-diam dipakai setelah redesain. `npm --prefix apps/web run build:local` dapat dijalankan manual.
+- **`npm run dev` dari root**: runner menjalankan/memakai API Python 7860, menunggu siap, lalu menjalankan Next dev localhost 3000. API browser diteruskan ke Python melalui rewrite `/api`. `run.ps1 -Mode Development` tetap tersedia.
+- **`npm --prefix apps/web run build`**: mempertahankan dukungan standalone. Untuk menjalankannya dengan Next start, aktifkan API Python lokal 7860 terlebih dahulu, lalu `npm --prefix apps/web start`. Perintah start di dalam apps/web hanya menjalankan frontend. API pratinjau palsu/token tetap sudah dihapus; fitur Python memerlukan backend asli.
+
+`scripts/test_local_startup.py` memeriksa startup Use dan Next start, health/token asli, POST unggahan, GET pratinjau dan DELETE lewat proxy, serta klik Hapus latar video pada kedua alamat. Tes memakai salinan API/build, disk sementara dan gambar sintetis; tidak membuat job GPU. Port dipilih otomatis; hanya manifest build sementara yang disesuaikan setelah memeriksa tujuan proxy aslinya. Permintaan mutasi pengujian memakai Origin dev lokal yang diizinkan. Layanan dan data pengguna yang sedang berjalan tidak disentuh.
+
+## Sensor Data Pribadi
+
+Buka **Dokumen → Sensor Data Pribadi** (`/sensor-data-pribadi/`).
+
+1. Pilih PNG, JPG atau WebP statis, maksimal 20 MB, 20 megapiksel dan 8.192 piksel per sisi. PDF/animasi tidak didukung. Orientasi EXIF diterapkan sebelum menandai gambar.
+2. Seret kotak pada semua informasi yang perlu ditutup. Perbesaran **100% piksel asli** membantu memeriksa detail. Alternatif keyboard tersedia melalui **Tandai dengan koordinat**. Area dibulatkan ke luar pada piksel sumber; maksimal 200 area, dengan 50 langkah undo/redo. Daftar area menyediakan tombol hapus per area.
+3. Tekan **Buat & periksa hasil sensor**. Hasil PNG baru diratakan, bagian transparan diisi putih, dan area sensor hitam pekat. Metadata sumber/nama file asli tidak dibawa ke PNG. Aplikasi membaca ulang PNG dan memeriksa kanal warna/transparansi setiap piksel yang ditandai; hasil yang gagal diverifikasi tidak ditawarkan untuk unduhan.
+4. Periksa pratinjau atau buka PNG ukuran penuh. Centang konfirmasi setelah semua data sensitif tertutup, lalu **Unduh PNG tersensor** (`gambar-tersensor.png`). Mengubah sensor membuang hasil lama sehingga unduhan harus dibuat ulang. Sensor tidak bisa dilepas dari PNG hasil; undo/redo hanya tersedia dalam draf editor yang masih memegang sumber asli.
+
+Sensor ini manual: teks, wajah, barcode/QR dan bagian lain di luar area pilihan tetap terlihat. Tidak melakukan deteksi otomatis. Gambar asli tidak diubah, tidak diunggah oleh editor, dan tidak disimpan dalam localStorage/IndexedDB; reload/penutupan menghilangkan draf. Peringatan meninggalkan halaman bukan cadangan permanen.
+
+**Dari Image Studio:** buat hasil, lalu **Sensor data pribadi pada hasil ini**. Gambar diteruskan ke tab baru melalui pesan antar-tab asal yang sama dengan ID sekali pakai, tanpa data gambar di URL, server, atau penyimpanan permanen. **Dari Scan Dokumen:** **Sensor gambar pratinjau halaman aktif** hanya meneruskan gambar pratinjau halaman tersebut. Resolusinya mengikuti pratinjau; tidak menyensor PDF scan, halaman lain atau foto asli. Izinkan pop-up MyTools bila tab diblokir.
+
+Verifikasi 11 Desember 2026: **379 tes backend lulus** (satu warning deprecation Starlette/AnyIO existing), build lokal dan standalone serta TypeScript lulus. `scripts/test_privacy_redactor.py` memeriksa piksel PNG unduhan/alpha, metadata, sumber tak berubah, orientasi, full-mask, pointer/touch/cancel, keyboard/undo/redo, hasil lama, kegagalan encode/PNG transparan, privasi reload, handoff Image Studio/scanner dan viewport 320–1440 px. Browser memakai Chrome, media sintetis dan server sementara; layanan produksi, perangkat fisik dan model GPU nyata tidak dipakai. Tidak ada dependency baru.
 
 ## Video Studio
 
@@ -30,7 +63,7 @@ Tes backend ada di `apps/api/tests/test_video_studio.py` dan `test_video_framing
 
 ## Audio Studio
 
-Buka **Produksi Media → Audio Studio** (`/audio-studio/`). Pilih Video ke audio, Potong audio, atau Konversi audio, lalu unggah satu file. Dengarkan sumber; untuk memotong, isi awal/akhir dalam detik (pecahan boleh) atau gunakan posisi pemutar. Pilih MP3/WAV/M4A/FLAC dan tekan tombol proses. Dengarkan hasil lalu unduh. Pekerjaan tetap berjalan saat berpindah halaman dan hasil bisa dibuka kembali melalui Pekerjaan terbaru.
+Buka **Produksi Media → Audio Studio** (`/audio-studio/`). Pilih Video ke audio, Potong audio, atau Konversi audio, lalu unggah satu file. Dengarkan sumber; untuk memotong, isi awal/akhir dalam detik (pecahan boleh) atau gunakan posisi pemutar. Pilih MP3/WAV/M4A/FLAC dan tekan tombol proses. Dengarkan hasil lalu unduh. Saat pekerjaan aktif, navigasi halaman dikunci. Setelah selesai, hasil bisa dibuka kembali melalui Pekerjaan terbaru.
 
 Pemrosesan menggunakan FFmpeg lokal yang sudah tersedia, tanpa model atau provider tambahan. Sumber maksimal 500 MB/2 jam, 1–8 kanal dan 8–192 kHz; video harus memiliki trek audio. Hasil menggunakan 48 kHz dan maksimal stereo, WAV PCM 16-bit, bitrate MP3 128/192/256/320 kbps atau AAC 128/192/256 kbps. FLAC menyimpan hasil konversi tanpa kompresi lossy tambahan; konversi tidak meningkatkan kualitas sumber. Metadata sumber/cover/chapters tidak disalin. Browser mungkin tidak mendukung pratinjau sebagian format sumber; konversi masih dapat dicoba.
 
@@ -52,7 +85,7 @@ Tes backend: `apps/api/tests/test_audio_studio.py`. Regresi browser: build web, 
 
 ### Cara 2: Web App Lokal (Browser UI)
 - Klik dua kali **`run.bat`** atau jalankan `./run.ps1`. Browser membuka web app lokal di `http://127.0.0.1:7860`.
-- Gunakan navigasi sidebar **Video**, **Foto**, **Transkrip**, **Downloader**, **Scraping**, dan **SPK**.
+- Pilih kategori, lalu studio atau alat mandiri. Di dalam studio, pilih fitur dari sidebar; setiap fitur memiliki halaman sendiri.
 
 ### Mode pengembangan Next.js
 
@@ -64,13 +97,13 @@ Model diunduh dari repositori resmi pada pemakaian pertama dan disimpan di folde
 
 ### Studio Presentasi — rekaman dan latihan
 
-Buka **Produksi Media → Studio Presentasi** (`/presentation-studio/`). Pilih **Rekam biasa** untuk merekam layar/webcam, atau **Latihan presentasi** untuk membaca naskah berjalan dengan timer.
+Buka **Produksi Media → Studio Presentasi** (`/presentation-studio/`). Pilih halaman **Rekam presentasi** untuk merekam layar/webcam, atau **Latihan presentasi** untuk membaca naskah berjalan dengan timer.
 
 **Latihan presentasi:**
 
 1. Pilih **Latihan presentasi**, lalu tempel naskah (maksimal 50.000 karakter). Naskah boleh kosong untuk latihan berbicara bebas. Atur ukuran tulisan, kecepatan gulir 10–100 px/detik, dan target 0,5–30 menit dengan kelipatan 0,5 menit.
 2. Tekan **Mulai latihan** untuk berlatih tanpa izin kamera/mikrofon. Gunakan **Jeda latihan**, **Lanjutkan latihan**, lalu **Selesai latihan** untuk melihat durasi dan selisih target. Target yang terlewati diberi penanda visual; sesi tidak dihentikan otomatis.
-3. Roda mouse, sentuhan atau tombol gulir keyboard mematikan gulir otomatis agar kamu bisa mengatur posisi. Centang **Gulir otomatis** untuk melanjutkan; **Ke awal naskah** mengulang posisi bacaan. Saat tab tidak terlihat, gulir dijeda tetapi timer tetap berjalan. Mengganti mode menjeda latihan dan mempertahankan naskah di tab.
+3. Roda mouse, sentuhan atau tombol gulir keyboard mematikan gulir otomatis agar kamu bisa mengatur posisi. Centang **Gulir otomatis** untuk melanjutkan; **Ke awal naskah** mengulang posisi bacaan. Saat tab tidak terlihat, gulir dijeda tetapi timer tetap berjalan. Unduh TXT sebelum berpindah halaman; naskah tidak disimpan lintas halaman.
 4. Untuk merekam latihan, tekan **Pilih sumber & periksa** lalu **Mulai merekam**. Mode ini memakai webcam dan mikrofon pilihan; naskah tidak masuk ke gambar video. Timer dan posisi naskah mulai dari awal, lalu mengikuti jeda/lanjut rekaman. Selesaikan sesi, buat MP4, lalu unduh seperti rekaman biasa.
 5. **Unduh naskah TXT** sebelum memuat ulang/menutup halaman. Naskah hanya berada di memori tab, tidak dikirim bersama rekaman atau disimpan dalam cadangan browser/riwayat pekerjaan. Perubahan yang belum diunduh memicu peringatan saat meninggalkan halaman; peringatan browser bukan jaminan pemulihan.
 
@@ -80,7 +113,7 @@ Buka **Produksi Media → Studio Presentasi** (`/presentation-studio/`). Pilih *
 2. Klik **Pilih sumber & periksa**, lalu pilih sumber melalui dialog browser dan izinkan perangkat yang dipilih. Pratinjau dibisukan agar tidak menimbulkan umpan balik; level suara menunjukkan audio yang masuk. Perangkat yang terdeteksi dapat dipilih setelah izin diberikan: tutup pratinjau terlebih dahulu untuk mengganti pilihan.
 3. Klik **Mulai merekam**. Gunakan **Jeda/Lanjutkan**, **Bisukan mikrofon/audio sumber**, dan **Berhenti & simpan**. Pengakhiran berbagi layar atau perangkat yang terputus menghentikan sesi dan menyimpan bagian yang tersedia.
 4. Klik **Buat MP4 gabungan** untuk menggabungkan sumber menjadi video 720p/30 fps yang dapat diputar dan dicari waktunya, lalu **Unduh MP4**. Pemrosesan berlangsung di backend PC lokal. Gagal mengirim/menggabungkan atau pembatalan MP4 tidak menghapus cadangan browser.
-5. **Potong / kompres di Video Studio** membuka hasil otomatis di tab baru (maksimal 500 MB). Untuk transkripsi, unduh MP4 lalu pilih file tersebut pada **Transkripsi → File audio atau video**.
+5. **Potong di Video Studio** membuka hasil otomatis pada halaman Potong video di tab baru (maksimal 500 MB). Untuk fitur lain atau transkripsi, unduh MP4 lalu pilih file tersebut pada halaman tujuan.
 
 Layar/utama dan webcam direkam terpisah dengan MediaRecorder native, lalu disatukan oleh FFmpeg existing; pratinjau bukan sumber rekaman. Posisi webcam pada MP4 mengikuti pratinjau 16:9 dengan jarak 16 piksel pada keluaran 1280×720; webcam dan sumber mempertahankan rasio dengan latar hitam bila perlu. Mikrofon dan audio sumber yang benar-benar diberikan browser dicampur menjadi satu trek, tanpa diputar ke speaker oleh aplikasi. Gunakan headset bila merekam keduanya. Izin sumber diminta dari tombol pengguna; situs tidak memilih layar atau mengambil perangkat secara diam-diam.
 
@@ -98,9 +131,9 @@ Verifikasi mode latihan: pemeriksaan model timer/validasi target/gulir pecahan, 
 
 ### Image Studio
 
-Buka **Image Studio** pada navigasi, atau tekan **Lanjut ke Image Studio** pada hasil hapus latar foto. Pilih satu PNG/JPG/WebP, atur lebar/tinggi dan rasio, pilih format serta kualitas, lalu tekan **Buat hasil**. Preview menampilkan ukuran sebelum/sesudah; tekan **Unduh** untuk menyimpan gambar baru.
+Buka **Image Studio**, lalu pilih **Resize foto**, **Kompres foto ke batas KB**, **Konversi format foto**, atau **Hapus latar foto**. Tombol **Resize di Image Studio** pada hasil hapus latar meneruskan hasil ke halaman resize. Pilih gambar dan atur parameter fitur tersebut, lalu **Buat hasil** dan **Unduh**. Konversi format mempertahankan dimensi sumber; pengaturan dimensi berada di halaman resize.
 
-Untuk foto yang ditolak formulir karena melebihi **500 KB**, tekan **Foto maksimal 500 KB**, pilih foto, lalu **Kecilkan foto → Unduh JPG**. Mode **Batas ukuran file** menyediakan preset 100/200/300/500/1.000 KB atau batas bilangan bulat 1–20.000 KB. Ia memakai batas desimal konservatif: 500 KB = 500.000 byte. Kualitas JPEG dicoba pada 65–92%; dimensi dikecilkan dengan rasio tetap hanya bila kualitas belum cukup. Tidak ada crop atau perubahan file asli. Hasil yang melebihi batas tidak ditawarkan untuk diunduh. Periksa detail foto, dimensi dan ketentuan format pada formulir; pencapaian batas byte tidak memverifikasi semua syarat unggahan. Area transparan memakai warna latar JPG pilihan (default putih).
+Untuk foto yang ditolak formulir karena melebihi **500 KB**, buka **Image Studio → Kompres foto ke batas KB**, pilih foto, lalu **Kecilkan foto → Unduh JPG**. Halaman ini menyediakan preset 100/200/300/500/1.000 KB atau batas bilangan bulat 1–20.000 KB. Ia memakai batas desimal konservatif: 500 KB = 500.000 byte. Kualitas JPEG dicoba pada 65–92%; dimensi dikecilkan dengan rasio tetap hanya bila kualitas belum cukup. Tidak ada crop atau perubahan file asli. Hasil yang melebihi batas tidak ditawarkan untuk diunduh. Periksa detail foto, dimensi dan ketentuan format pada formulir; pencapaian batas byte tidak memverifikasi semua syarat unggahan. Area transparan memakai warna latar JPG pilihan (default putih).
 
 Pratinjau menampilkan dimensi hasil, ukuran aktual, byte dibanding batas, dan parameter kualitas. Perubahan batas/warna/mode membatalkan hasil lama. Reset/penggantian sumber menghentikan percobaan berikutnya dan mengabaikan encode yang sudah berjalan. Kunjungi `/image-studio/?mode=target` untuk langsung membuka mode batas ukuran. File dan hasil hanya ada pada tab hingga diunduh; reload mempertahankan pilihan mode dari URL, bukan foto.
 
@@ -153,12 +186,12 @@ Regresi: `.venv/Scripts/python.exe -B -m pytest -q -p no:cacheprovider -c apps/a
 
 #### Membuat tanda tangan sendiri
 
-Buka **Dokumen → Buat tanda tangan** atau kartu **Buat tanda tangan** di PDF Studio. Pintasan ini membuka area gambar pada editor PDF; tidak perlu memilih PDF untuk menggambar atau mengunduh PNG.
+Buka **Dokumen → PDF Studio → Buat tanda tangan** (`/pdf-studio/tanda-tangan/`). Halaman ini menyediakan area gambar tersendiri; tidak perlu memilih PDF untuk menggambar atau mengunduh PNG. Editor PDF juga tetap menyediakan panel gambar tanda tangan.
 
 1. Pilih tinta **Hitam/Biru** dan ketebalan **Tipis/Sedang/Tebal/Sangat tebal**. Pengaturan berlaku pada goresan berikutnya.
 2. Gambar dengan mouse, jari atau pena. **Urungkan goresan**, **Ulangi goresan**, dan **Hapus semua** tersedia; penghapusan seluruh gambar dapat diurungkan selama tab masih terbuka.
 3. **Unduh PNG transparan** menghasilkan PNG yang dipotong mengikuti goresan dengan sedikit ruang tepi. Latar putih, garis panduan dan kursor pada editor tidak masuk ke berkas. Pratinjau kotak-kotak menunjukkan transparansi.
-4. **Gunakan tanda tangan ini** memasang PNG ke editor tanpa memilih ulang file. Pilih PDF, klik **Tanda tangan** pada panel elemen, atur posisi/ukuran, lalu **Ekspor PDF baru**. Jika tanda tangan sudah ditempatkan pada PDF, hapus elemen terkait sebelum mengganti PNG agar posisi/gambar yang sedang digunakan tidak berubah diam-diam.
+4. Pada halaman mandiri, unduh PNG lalu buka **Isi & tanda tangan PDF** dan pilih PNG tersebut. Jika menggambar dari panel editor, **Gunakan tanda tangan ini** memasangnya tanpa memilih ulang file. Pilih PDF, klik **Tanda tangan** pada panel elemen, atur posisi/ukuran, lalu **Ekspor PDF baru**. Jika tanda tangan sudah ditempatkan pada PDF, hapus elemen terkait sebelum mengganti PNG agar posisi/gambar yang sedang digunakan tidak berubah diam-diam.
 
 Alternatif keyboard: fokuskan area gambar, gerakkan kursor dengan panah, tekan Spasi untuk mulai/akhiri goresan dan Enter untuk selesai. Shift+panah memakai langkah kecil, Esc membatalkan goresan keyboard yang belum selesai. Ctrl/Cmd+Z dan Ctrl/Cmd+Shift+Z mengurungkan/mengulangi goresan saat fokus di area gambar. Area mengikuti ukuran layar; koordinat gambar dan PNG tidak berubah saat resize.
 

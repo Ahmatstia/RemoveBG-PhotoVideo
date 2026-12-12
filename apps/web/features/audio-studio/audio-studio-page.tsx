@@ -2,6 +2,8 @@
 
 import { AudioLines, Download, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { operationHref } from "@/features/tool-catalog/hierarchy";
+import { useClientReady, useDraftWarning } from "@/components/use-draft-warning";
 import { StudioShell } from "@/components/studio-shell";
 import { API, apiFetch } from "@/local-api";
 import "./audio-studio.css";
@@ -30,8 +32,8 @@ const time = (seconds: number) => {
 };
 function discard(item: Uploaded | null) { if (item) void request("/api/uploads/" + item.id, { method: "DELETE" }).catch(() => {}); }
 
-export default function AudioStudioPage() {
-  const [operation, setOperation] = useState<Operation>("extract");
+export default function AudioStudioPage({ initialOperation = "extract" }: { initialOperation?: Operation }) {
+  const [operation, setOperation] = useState<Operation>(initialOperation);
   const [source, setSource] = useState<Uploaded | null>(null);
   const [format, setFormat] = useState<Format>("mp3");
   const [bitrate, setBitrate] = useState(192);
@@ -47,12 +49,19 @@ export default function AudioStudioPage() {
   const version = useRef(0);
   const player = useRef<HTMLAudioElement>(null);
   const active = !!job && ["queued", "running"].includes(job.state);
-  const busy = active || uploading || starting;
+  const ready = useClientReady();
+  const busy = !ready || active || uploading || starting;
   const tool = TOOLS.find((item) => item[0] === operation)!;
   const result = job?.state === "completed" && job.result?.files?.result ? job.result : undefined;
   const trimDuration = Number(end) - Number(start);
   const validRange = operation !== "trim" || (!!start.trim() && !!end.trim() && Number.isFinite(trimDuration) && Number(start) >= 0 && trimDuration >= .1 && Number(end) <= (source?.details.duration ?? 0));
 
+  useDraftWarning(busy || !!source);
+  useEffect(() => {
+    if (operation === initialOperation) return;
+    const destination = operationHref("audio", operation);
+    if (destination) window.location.replace(destination + (job ? "?job=" + encodeURIComponent(job.id) : ""));
+  }, [operation, initialOperation, job?.id]);
   useEffect(() => () => { version.current++; discard(staged.current); }, []);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("job");
@@ -89,12 +98,6 @@ export default function AudioStudioPage() {
     return () => { mounted = false; clearTimeout(timer); };
   }, [job?.id, job?.state]);
 
-  function selectTool(next: Operation) {
-    if (busy) return;
-    version.current++;
-    setOperation(next); setJob(null); setError("");
-    window.history.replaceState(null, "", "/audio-studio/");
-  }
   async function upload(file?: File) {
     if (!file || busy) return;
     if (!file.size || file.size > 500 * 1048576) { setError("Pilih file yang tidak kosong dan maksimal 500 MB."); return; }
@@ -106,7 +109,7 @@ export default function AudioStudioPage() {
       if (current !== version.current) { discard(uploaded); return; }
       discard(staged.current); staged.current = uploaded;
       setSource(uploaded); setJob(null); setStart("0"); setEnd(String(uploaded.details.duration)); setPlayerError(false);
-      window.history.replaceState(null, "", "/audio-studio/");
+      window.history.replaceState(null, "", operationHref("audio", operation) ?? "/audio-studio/");
     } catch (reason) { if (current === version.current) setError(reason instanceof Error ? reason.message : "File tidak dapat dibaca."); }
     finally { if (current === version.current) setUploading(false); }
   }
@@ -118,7 +121,7 @@ export default function AudioStudioPage() {
     try {
       const accepted = await request<Job>("/api/jobs", { method: "POST", body: form });
       staged.current = null; setSource(null); setJob(accepted);
-      window.history.replaceState(null, "", "/audio-studio/?" + new URLSearchParams({ job: accepted.id }));
+      window.history.replaceState(null, "", (operationHref("audio", operation) ?? "/audio-studio/") + "?" + new URLSearchParams({ job: accepted.id }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Pekerjaan belum dapat dimulai."); }
     finally { setStarting(false); }
   }
@@ -132,10 +135,11 @@ export default function AudioStudioPage() {
     <StudioShell
       activeTool="audio-studio"
       category="Media"
-      title="Audio Studio"
-      description="Ambil suaranya, pilih bagian yang penting, lalu simpan dalam format yang kamu butuhkan."
+      title={TOOLS.find(item => item[0] === operation)![1]}
+      description={TOOLS.find(item => item[0] === operation)![2]}
+      activeFeature={`audio-${operation}`}
+      navDisabled={busy}
     >
-      <div className="as-tools" role="group" aria-label="Alat audio">{TOOLS.map(([id, title, description]) => <button key={id} type="button" disabled={busy} aria-pressed={operation === id} onClick={() => selectTool(id)}><b>{title}</b><span>{description}</span></button>)}</div>
       <section className="as-workspace" aria-label={tool[1]}>
         <div className="as-source"><h2>Dengarkan sumber</h2><label className="as-upload"><Upload size={25} /><b>{uploading ? "Mengunggah dan memeriksa file…" : source ? "Ganti file" : "Pilih audio atau video"}</b><span>MP3, WAV, M4A, AAC, FLAC, OGG, OPUS, WMA<br />MP4, MOV, MKV, AVI, WebM · maksimal 500 MB / 2 jam</span><input aria-label="File audio atau video" type="file" disabled={busy} accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,.opus,.wma,.mp4,.mov,.mkv,.avi,.webm" onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
           {source ? <div className="as-source-info"><b>{source.filename}</b><p>{time(source.details.duration)} · {size(source.details.size)} · {source.details.sample_rate / 1000} kHz · {source.details.channels} kanal</p><audio key={source.id} ref={player} controls preload="metadata" src={API + source.preview_url} onError={() => setPlayerError(true)} aria-label="Pemutar sumber" /><small>{playerError ? "Format sumber ini tidak dapat diputar oleh browser. Konversi tetap dapat dicoba; dengarkan hasil setelah selesai." : "Putar dan geser posisi untuk menentukan bagian yang ingin disimpan."}</small></div> : <div className="as-source-empty"><AudioLines size={40} /><p>{active ? "Sumber sedang diproses. Kamu dapat meninggalkan halaman ini dan membuka hasil melalui Pekerjaan terbaru." : "Pilih file dari perangkatmu. Tidak perlu mengirimkannya ke layanan luar."}</p></div>}

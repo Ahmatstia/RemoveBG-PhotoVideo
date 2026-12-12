@@ -56,7 +56,7 @@ def main():
     env={**os.environ,"MYTOOLS_PORT":str(port),"MYTOOLS_OPEN_BROWSER":"0","TMP":str(scratch),"TEMP":str(scratch),"PYTHONPATH":str(stage/"apps/api/src"),"PYTHONDONTWRITEBYTECODE":"1","HF_HUB_OFFLINE":"1"}
     errors=[];external=[]
     with (stage/"startup.log").open("w",encoding="utf-8") as log:
-        process=subprocess.Popen(["npm.cmd","start"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
+        process=subprocess.Popen(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(stage/"run.ps1"),"-Mode","Use"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
         try:
             deadline=time.monotonic()+150
             while time.monotonic()<deadline:
@@ -74,7 +74,17 @@ def main():
                 context.route("**/*",route)
                 context.add_init_script("""(()=>{const encode=HTMLCanvasElement.prototype.toBlob;HTMLCanvasElement.prototype.toBlob=function(callback){if(window.failSignaturePng){callback(null);return;}return encode.apply(this,arguments);};const original=fetch;window.fetch=function(url,init){if(window.failSignatureUpload&&String(url).endsWith('/api/uploads')&&init?.body instanceof FormData&&init.body.get('file')?.name==='tanda-tangan.png')return Promise.resolve(new Response(JSON.stringify({detail:'Simulasi unggahan tanda tangan gagal'}),{status:507,headers:{'Content-Type':'application/json'}}));return original.apply(this,arguments);};})();""")
                 page=context.new_page();page.set_default_timeout(30000);page.on("pageerror",lambda error:errors.append(str(error)));page.on("dialog",lambda dialog:dialog.accept())
-                page.goto(url+"/pdf-studio/");page.locator(".ps-tools").get_by_role("link",name="Buat tanda tangan",exact=False).click()
+                page.goto(url+"/pdf-studio/");page.locator(".tc-results").get_by_role("link",name="Buat tanda tangan",exact=False).click()
+                standalone=page.get_by_role("region",name="Pembuat tanda tangan",exact=True);expect(standalone).to_be_visible()
+                assert page.get_by_label("PDF untuk diisi",exact=True).count()==0
+                assert standalone.get_by_role("button",name="Gunakan tanda tangan ini",exact=True).count()==0
+                draw(page,[(.2,.6),(.4,.3),(.6,.65)])
+                with page.expect_download() as pending:standalone.get_by_role("button",name="Unduh PNG transparan",exact=True).click()
+                standalone_png=stage/"standalone.png";pending.value.save_as(str(standalone_png))
+                with Image.open(standalone_png) as image:
+                    alpha=np.asarray(image.convert("RGBA"))[:,:,3];assert (alpha==0).any() and (alpha>0).any()
+                page.locator("main").get_by_role("link",name="Isi & tanda tangan PDF",exact=True).click()
+                page.locator("summary").filter(has_text="Buat tanda tangan dengan mouse / jari").click()
                 pad=page.get_by_role("region",name="Pembuat tanda tangan",exact=True);expect(pad).to_be_visible();expect(page.get_by_label("PDF untuk diisi",exact=True)).to_be_enabled(timeout=60000)
                 download=pad.get_by_role("button",name="Unduh PNG transparan",exact=True);use=pad.get_by_role("button",name="Gunakan tanda tangan ini",exact=True)
                 expect(download).to_be_disabled();expect(use).to_be_disabled()

@@ -1,22 +1,9 @@
-import {
-  ArrowDownToLine,
-  AudioLines,
-  ChartNoAxesCombined,
-  ChevronDown,
-  Clapperboard,
-  Database,
-  FilePenLine,
-  FileSearch,
-  FileStack,
-  FileText,
-  Film,
-  ImagePlus,
-  Mic,
-  PenTool,
-  Presentation,
-  ScanLine,
-  Scissors,
-} from "lucide-react";
+"use client";
+
+import { ArrowLeft, ChevronDown, ChevronRight, Clapperboard, Database, FileText, LayoutGrid } from "lucide-react";
+import { findTools, TOOL_CATEGORIES, type ToolCategory } from "@/features/tool-catalog/catalog";
+import { toolIcon } from "@/features/tool-catalog/catalog-icons";
+import { CATEGORIES, studioFeatures, studioOverview, studioForTool } from "@/features/tool-catalog/hierarchy";
 
 export type MediaTool = "video" | "photo" | "transcription" | "download";
 export type ActiveToolId =
@@ -30,117 +17,56 @@ export type ActiveToolId =
   | "audio-studio"
   | "video-studio"
   | "document-scan"
-  | "presentation";
+  | "presentation"
+  | "privacy-redactor";
 
-type NavItem = {
-  id: ActiveToolId | "signature";
-  label: string;
-  href: string;
-  icon: typeof Clapperboard;
-  mediaTool?: MediaTool;
-};
-
-const MEDIA_ITEMS: NavItem[] = [
-  { id: "presentation", label: "Studio Presentasi", href: "/presentation-studio/", icon: Presentation },
-  { id: "video-studio", label: "Video Studio", href: "/video-studio/", icon: Film },
-  { id: "audio-studio", label: "Audio Studio", href: "/audio-studio/", icon: AudioLines },
-  { id: "image-studio", label: "Image Studio", href: "/image-studio/", icon: ImagePlus },
-  { id: "video", label: "Hapus latar video", href: "/?tool=video", icon: Clapperboard, mediaTool: "video" },
-  { id: "photo", label: "Hapus latar foto", href: "/?tool=photo", icon: Scissors, mediaTool: "photo" },
-  { id: "transcription", label: "Transkripsi", href: "/?tool=transcription", icon: Mic, mediaTool: "transcription" },
-  { id: "download", label: "Unduh media", href: "/?tool=download", icon: ArrowDownToLine, mediaTool: "download" },
-];
-
-const DOCUMENT_ITEMS: NavItem[] = [
-  { id: "pdf-studio", label: "PDF Studio", href: "/pdf-studio/", icon: FileStack },
-  { id: "pdf-editor", label: "Isi & tanda tangan PDF", href: "/pdf-studio/editor/", icon: FilePenLine },
-  { id: "signature", label: "Buat tanda tangan", href: "/pdf-studio/editor/?draw_signature=1#buat-tanda-tangan", icon: PenTool },
-  { id: "document-scan", label: "Scan Dokumen", href: "/scan-dokumen/", icon: ScanLine },
-  { id: "ocr-studio", label: "OCR Studio", href: "/ocr-studio/", icon: FileSearch },
-];
-
-const RESEARCH_ITEMS: NavItem[] = [
-  { id: "decision-support", label: "Analisis & perbandingan", href: "/decision-support/", icon: ChartNoAxesCombined },
-  { id: "scraping", label: "Scraping ulasan Shopee", href: "/scraping/", icon: Database },
-];
-
-const NAV_GROUPS = [
-  { id: "media", label: "Produksi Media", icon: Clapperboard, items: MEDIA_ITEMS },
-  { id: "document", label: "Dokumen", icon: FileText, items: DOCUMENT_ITEMS },
-  { id: "research", label: "Riset & Data", icon: Database, items: RESEARCH_ITEMS },
-] as const;
-
-export function ToolNavigation({
-  activeTool,
-  onSelectTool,
-  onNavigate,
-  disabled = false,
-}: {
-  activeTool: ActiveToolId;
-  onSelectTool?: (tool: MediaTool) => void;
-  onNavigate?: () => void;
+export function ToolNavigation({ activeTool, activeFeature, category, allNavigation = false, disabled = false, onNavigate }: {
+  activeTool?: ActiveToolId;
+  activeFeature?: string;
+  category?: ToolCategory;
+  allNavigation?: boolean;
   disabled?: boolean;
+  onNavigate?: () => void;
 }) {
-  return (
-    <nav className="tool-navigation" aria-label="Daftar alat kerja">
-      {NAV_GROUPS.map((group) => {
-        const GroupIcon = group.icon;
-        return (
-          <details key={group.id} className="tool-nav-group" open>
-            <summary>
-              <span className="tool-nav-group-label">
-                <GroupIcon size={14} aria-hidden="true" />
-                {group.label}
-              </span>
-              <ChevronDown className="tool-nav-chevron" size={14} aria-hidden="true" />
-            </summary>
-            <div className="tool-nav-items">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = activeTool === item.id;
-                const inner = (
-                  <>
-                    <span className="tool-nav-icon" aria-hidden="true">
-                      <Icon size={15} />
-                    </span>
-                    <span className="tool-nav-text">{item.label}</span>
-                  </>
-                );
-
-                if (item.mediaTool && onSelectTool) {
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={`tool-nav-item${active ? " active" : ""}`}
-                      aria-current={active ? "page" : undefined}
-                      disabled={disabled}
-                      onClick={() => {
-                        onSelectTool(item.mediaTool!);
-                        onNavigate?.();
-                      }}
-                    >
-                      {inner}
-                    </button>
-                  );
-                }
-
-                return (
-                  <a
-                    key={item.id}
-                    className={`tool-nav-item${active ? " active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    href={item.href}
-                    onClick={() => onNavigate?.()}
-                  >
-                    {inner}
-                  </a>
-                );
-              })}
-            </div>
-          </details>
-        );
-      })}
-    </nav>
-  );
+  const active = activeFeature ?? ({"image-studio":"image","pdf-studio":"pdf","decision-support":"analysis","document-scan":"scan","ocr-studio":"ocr"} as Record<string,string>)[activeTool ?? ""] ?? activeTool ?? (category ? `category-${category}` : undefined);
+  const studio = !allNavigation ? studioForTool(active ?? "") : undefined;
+  function item(id: string, title: string, href: string, hasChildren = false, categoryLink = false) {
+    const current = active === id;
+    const Icon = categoryLink || title.startsWith("Ringkasan ") ? LayoutGrid : toolIcon(id);
+    return <a key={id} className={`tool-nav-item${hasChildren ? " tool-nav-parent" : ""}${categoryLink ? " tool-nav-category-link" : ""}${current ? " active" : ""}`} aria-label={title} aria-current={current ? "page" : undefined} href={disabled ? undefined : href} aria-disabled={disabled || undefined} onClick={event => { onNavigate?.(); if (current && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) event.preventDefault(); }}>
+      <span className="tool-nav-icon" aria-hidden="true"><Icon size={17} strokeWidth={1.8}/></span>
+      <span className="tool-nav-text">{title}</span>
+      {hasChildren && <ChevronRight size={16} className="tool-nav-forward" aria-hidden="true"/>}
+    </a>;
+  }
+  if (studio) {
+    const overview = studioOverview(studio);
+    const children = studioFeatures(studio);
+    const Icon = toolIcon(overview.id);
+    return <nav className="tool-navigation" aria-label={`Fitur ${overview.title}`}>
+      <a className="tool-nav-back" href={disabled ? undefined : CATEGORIES[overview.category].href} aria-disabled={disabled || undefined} onClick={onNavigate}><ArrowLeft size={15} aria-hidden="true"/>Ganti studio</a>
+      {/* Native details can be toggled before React hydrates the open attribute. */}
+      <details className="tool-nav-studio" open suppressHydrationWarning>
+        <summary className="tool-nav-studio-heading"><span className="tool-nav-studio-icon" aria-hidden="true"><Icon size={21} strokeWidth={1.7}/></span><span className="tool-nav-copy"><span className="tool-nav-meta">{CATEGORIES[overview.category].title}</span><span className="tool-nav-studio-title">{overview.title}</span></span><ChevronDown size={16} className="tool-nav-chevron" aria-hidden="true"/></summary>
+        <div className="tool-nav-feature-tree">
+          {item(overview.id, `Ringkasan ${overview.title}`, overview.href)}
+          {children.map(tool => item(tool.id, tool.title, tool.href))}
+        </div>
+      </details>
+    </nav>;
+  }
+  const groups = allNavigation ? TOOL_CATEGORIES : [category ?? "Media"];
+  return <nav className="tool-navigation" aria-label={allNavigation ? "Semua kategori dan alat" : `Alat ${CATEGORIES[category ?? "Media"].title}`}>
+    {groups.map(group => {
+      const Icon = group === "Media" ? Clapperboard : group === "Dokumen" ? FileText : Database;
+      const roots = findTools("", group);
+      return <details key={group} className="tool-nav-group" open suppressHydrationWarning>
+        <summary className="tool-nav-group-label"><Icon size={16} aria-hidden="true"/><span>{CATEGORIES[group].title}</span><ChevronDown size={15} className="tool-nav-chevron" aria-hidden="true"/></summary>
+        <div className="tool-nav-items">
+          {item(`category-${group}`, `Semua ${CATEGORIES[group].title}`, CATEGORIES[group].href, false, true)}
+          {roots.map(tool => item(tool.id, tool.title, tool.href, !!tool.studio && !!tool.overview))}
+        </div>
+      </details>;
+    })}
+  </nav>;
 }

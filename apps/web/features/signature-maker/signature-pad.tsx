@@ -5,7 +5,7 @@ import { useEffect,useMemo,useRef,useState,type KeyboardEvent,type PointerEvent 
 import { MAX_POINTS,MAX_STROKES,PAD_HEIGHT,PAD_WIDTH,type Point,type Stroke,signaturePng,strokePath } from "./signature-renderer";
 import "./signature-pad.css";
 
-export function SignaturePad({disabled=false,onUse}:{disabled?:boolean;onUse:(file:File)=>Promise<void>}){
+export function SignaturePad({disabled=false,onUse}:{disabled?:boolean;onUse?:(file:File)=>Promise<void>}){
   const [strokes,setStrokes]=useState<Stroke[]>([]);
   const [undo,setUndo]=useState<Stroke[][]>([]);
   const [redo,setRedo]=useState<Stroke[][]>([]);
@@ -85,7 +85,7 @@ export function SignaturePad({disabled=false,onUse}:{disabled?:boolean;onUse:(fi
       if(!mounted.current||current!==revision.current)return;
       const file=new File([blob],"tanda-tangan.png",{type:"image/png"});
       const url=URL.createObjectURL(blob);setResult({url,file});
-      if(use){await onUse(file);if(mounted.current)setNotice("Tanda tangan siap di editor. Pilih PDF lalu klik Tanda tangan untuk menempatkannya.");}
+      if(use&&onUse){await onUse(file);if(mounted.current)setNotice("Tanda tangan siap di editor. Pilih PDF lalu klik Tanda tangan untuk menempatkannya.");}
       else{const link=document.createElement("a");link.href=url;link.download=file.name;document.body.appendChild(link);link.click();link.remove();setNotice("PNG transparan sudah disiapkan untuk diunduh.");}
       if(mounted.current&&current===revision.current){saved.current=current;setDirty(false);}
     }catch(reason){if(mounted.current)setError(reason instanceof Error?reason.message:"Tanda tangan belum dapat disimpan. Gambar tetap tersedia; coba lagi.");}
@@ -100,7 +100,7 @@ export function SignaturePad({disabled=false,onUse}:{disabled?:boolean;onUse:(fi
       {focused&&(!gesture.current||gesture.current.pointer===null)&&<circle cx={cursor.x} cy={cursor.y} r={7} fill="none" stroke="#0d9488" strokeWidth={1}/>}<title>Area tanda tangan, latar transparan</title>
     </svg>{!strokes.length&&!active&&<span className="sp-placeholder">Tanda tangan di sini</span>}</div>
     <p id="signature-pad-help" className="sp-help">Garis panduan dan kursor tidak ikut diekspor. Keyboard: panah memindahkan kursor, Spasi mulai/akhiri goresan, Enter selesai, Esc batalkan. Shift + panah untuk langkah kecil.</p>
-    <div className="sp-actions"><button type="button" className="secondary-button" disabled={blocked||!strokes.length} onClick={()=>void output(false)}><Download size={16}/>Unduh PNG transparan</button><button type="button" className="primary-button" disabled={blocked||disabled||!strokes.length} onClick={()=>void output(true)}>Gunakan tanda tangan ini</button></div>
+    <div className="sp-actions"><button type="button" className="secondary-button" disabled={blocked||!strokes.length} onClick={()=>void output(false)}><Download size={16}/>Unduh PNG transparan</button>{onUse&&<button type="button" className="primary-button" disabled={blocked||disabled||!strokes.length} onClick={()=>void output(true)}>Gunakan tanda tangan ini</button>}</div>
     {working&&<p className="sp-status" role="status">{working}</p>}{notice&&<p className="sp-status" role="status">{notice}</p>}{error&&<p className="sp-error" role="alert">{error}</p>}
     {result&&<figure className="sp-preview"><img src={result.url} alt="Pratinjau PNG tanda tangan transparan"/><figcaption>PNG hasil · {(result.file.size/1024).toFixed(1)} KB · tanpa latar putih</figcaption></figure>}
     <p className="sp-help">Warna/ketebalan berlaku untuk goresan berikutnya. Draf hanya ada di tab ini sampai diunduh atau dipasang ke editor. Maks. 200 goresan/20.000 titik, urungkan/ulangi sampai 50 langkah. Ini gambar tanda tangan, tanpa sertifikat digital.</p>

@@ -3,8 +3,8 @@
 > **Dokumen:** Rancangan pengembangan fitur MyTools  
 > **Jenis:** Product Specification / Feature Blueprint  
 > **Status:** Roadmap berjalan — Image/PDF/OCR/Audio Studio, Scan Dokumen, Studio Presentasi rekaman/latihan serta Video Studio potong/kompres/rasio tersedia; modul lain mengikuti backlog  
-> **Versi:** 2.4  
-> **Tanggal:** 7 Desember 2026 (rancangan awal: 17 November 2026)  
+> **Versi:** 2.6<br>
+> **Tanggal:** 12 Desember 2026 (rancangan awal: 17 November 2026)<br>
 > **Bahasa:** Indonesia
 
 ---
@@ -30,6 +30,7 @@ Bagian ini memetakan rancangan ke checkout MyTools pada 6 Desember 2026. Daftar 
 | Transkripsi | YouTube dan file audio/video; Whisper multilingual; timestamp; pencarian; koreksi tersimpan; TXT/SRT/VTT/JSON | DOCX, ringkasan, action items, diarization; batas resource untuk rekaman panjang |
 | Penghapus latar | Foto PNG transparan dan video; deteksi manusia/pilihan objek | Hubungkan hasil ke editor gambar, tanpa membuat penghapus latar kedua |
 | Image Studio | Resize manual, JPG otomatis di bawah target KB (termasuk 500 KB), compress JPG/WebP, convert PNG/JPG/WebP, preview/unduhan, penerusan hasil hapus latar | Crop dan batch foto; upscaling/object removal ditunda |
+| Sensor Data Pribadi | Kotak manual pada foto/screenshot, PNG diratakan dan diverifikasi per piksel, undo/redo, koordinat dan penerusan gambar lokal | Sensor PDF dan deteksi otomatis belum tersedia; bagian di luar pilihan tidak ditutup |
 | PDF & Documents | PDF Studio: gabung, pisah/ambil, atur/hapus/putar halaman, kompres, gambar-ke-PDF, PDF-ke-gambar; editor teks/tanggal/gambar tanda tangan; Scan Dokumen dari foto | Konversi Word/Excel, DOCX transkrip, perubahan teks asli, formulir dan tanda tangan digital bersertifikat; OCR tersedia terpisah |
 | Research / Teaching | Belum ada engine generatif atau alur paper/materi ajar | Ekstraksi sumber, engine, evaluasi Bahasa Indonesia, editor, dan ekspor |
 | Developer Toolbox | Belum ada toolbox tersebut | Utility browser sederhana dahulu; isolasi Regex dan preview Markdown wajib |
@@ -228,6 +229,26 @@ Katalog beranda berisi 17 alat/pintasan tersedia, dengan kategori Media, Dokumen
 Pencarian lokal maksimal 160 karakter memadukan nama/deskripsi/alias, normalisasi Unicode/kapitalisasi/tanda baca/satuan KB, serta pencocokan seluruh kata bermakna. Filter kategori berlaku bersama teks. Contoh pencarian, jumlah hasil, panduan hasil kosong, tombol hapus dan reset penuh tersedia. Ini pencarian kata kunci, bukan AI atau percakapan. Input tidak disimpan atau dikirim ke server. Katalog otomatis terlipat pada URL alat/pekerjaan; pengguna tetap bisa membukanya. Ketika unggahan atau pekerjaan media aktif, tautan pembukaan katalog dikunci tetapi pencarian/panduan tetap tersedia.
 
 Verifikasi: build static export, TypeScript, pemeriksaan model/kelengkapan katalog, `scripts/test_tool_catalog.py`, dan regresi browser Image Studio existing lulus. Termasuk 17 halaman/mode, panduan tiga langkah, Unicode/satuan/alias, filter/hasil kosong/reset, keyboard/fokus, input panjang, pemilihan foto yang bertahan, penguncian saat upload/pekerjaan, deep link dan tata letak 320–1440 px; desktop/mobile diperiksa visual. Tes memakai server statis sementara, respons API dan foto sintetis. Backend/dependency tidak berubah; engine GPU, layanan luar, seluruh suite backend dan browser selain Chrome tidak diuji ulang pada perubahan ini.
+
+### 0.19 Audit redesain dan Sensor Data Pribadi
+
+Audit 11 Desember menemukan ketidaksesuaian build standalone dengan runner Use yang menyajikan `out` lama, API pratinjau palsu yang menutupi backend Python, navigasi media yang bisa membuang sumber ketika job aktif, pesan pemulihan hilang yang tidak terlihat di beranda, respons pemulihan terlambat yang mengganti pilihan alat, serta overflow pencarian panjang pada layar kecil. Perbaikan mempertahankan desain baru: build lokal eksplisit dengan deteksi sumber lebih baru, rewrite API ke Python localhost, penghapusan handler pratinjau/token tetap, penguncian navigasi aktif, pesan error dan penjagaan respons usang, serta ukuran grid/teks yang bisa menyusut. Root npm start/dev kembali menjalankan alur lokal yang sesuai; standalone tetap didukung.
+
+Sensor Data Pribadi tersedia di kategori Dokumen, katalog dan pencarian cepat, `/sensor-data-pribadi/`. Tahap ini hanya gambar PNG/JPG/WebP statis (20 MB/20 MP/8.192 px), tanpa backend/model/dependency baru. Decoder Image Studio existing menangani validasi header, orientasi dan penolakan animasi. Kotak manual/koordinat disimpan pada piksel sumber dengan pembulatan keluar, maksimal 200 area dan 50 langkah undo/redo. PNG baru diratakan dengan mask hitam dan latar putih untuk transparansi; metadata/nama sumber tidak dibawa. PNG dibaca ulang dan union seluruh area diverifikasi RGBA secara bertahap, sehingga area tumpang tindih tidak melipatgandakan pekerjaan piksel. Tidak ada blur, opacity pilihan atau lapisan sumber pada hasil. Konfirmasi tinjauan diperlukan untuk unduh; perubahan draf membuang hasil lama. Draf hanya dalam memori tab.
+
+Image Studio meneruskan blob hasil melalui handshake antar-tab asal sama/nonce sekali pakai, tanpa upload/penyimpanan permanen. Scan Dokumen meneruskan **gambar pratinjau halaman aktif saja**, dengan penjelasan eksplisit bahwa PDF/halaman lain tidak berubah. PDF, deteksi otomatis dan penyensoran seluruh dokumen belum tersedia.
+
+Verifikasi: 379 tes backend lulus, build lokal dan standalone, TypeScript, regresi Image Studio, katalog/redesain serta editor sensor lulus. PNG unduhan diperiksa piksel/alpha/metadata, termasuk full-mask, orientasi, touch/cancel dan kegagalan encoder/transparansi. UI menguji 18 tujuan, video pertama, back/forward, Ctrl+K, drawer mobile, lock unggahan/job, missing/stale restore dan lebar 320–1440. Startup Use dan Next start diperiksa dengan API Python asli dalam salinan sementara: token/health, unggah, pratinjau dan hapus file sintetis melalui proxy, tanpa job GPU. Perangkat fisik/browser selain Chrome, inferensi GPU dan seluruh alur engine fitur browser lainnya tidak diuji ulang; audit ini berfokus pada regresi navigasi/startup dan integrasi fitur baru.
+
+### 0.20 Hierarki kategori → studio → halaman fitur
+
+Beranda menampilkan 12 studio/alat mandiri dan sidebar seluruh kategori. Kategori memiliki route `/produksi-media/`, `/dokumen/`, `/riset-data/`; sidebar alat mandiri berada pada konteks kategorinya. Studio memiliki ringkasan tanpa formulir dan sidebar khusus fitur: Video 4, Image 4, Audio 3, PDF 11, Presentasi 2. Semua 24 fitur memiliki route sendiri. Breadcrumb, judul tab dan menu aktif menunjukkan posisi; Ganti studio kembali ke kategori. Pencarian tetap mengindeks semua 36 entri, menampilkan induk pada fitur, dan mengutamakan kecocokan judul. Katalog awal hanya studio/alat mandiri, bukan daftar anak yang bercampur dengan induknya.
+
+Registry katalog/hierarki menjadi acuan tautan, urutan dan scope navigasi. Halaman fitur menggunakan kembali engine existing dengan operasi tetap; tidak menduplikasi pemrosesan atau menambah dependency/backend. Input file menunggu kesiapan handler browser agar pilihan cepat setelah navigasi tidak hilang. Draf belum disimpan diberi peringatan sebelum berpindah halaman; menu aktif tidak reload, dan navigasi dikunci selama proses. Drawer/pencarian memakai fokus keyboard terkurung dan mengembalikan fokus saat ditutup. Timer rekaman langsung disinkronkan saat pause, dan gulir latihan dihentikan sebelum paint berikutnya.
+
+Tautan legacy media/category/mode serta riwayat `?job` tetap diteruskan ke halaman fitur. Riwayat operasi yang belum diketahui menampilkan status sampai hasil siap, bukan menebak halaman operasi. File/dataset backend dan IndexedDB rekaman tidak dimigrasi. Bikin tanda tangan memiliki halaman mandiri di PDF Studio dan tetap dapat mengunduh PNG tanpa backend; editor PDF existing masih dapat menggunakan pembuat inline.
+
+Verifikasi: 379 tes backend serta tes unit katalog lulus; build lokal/standalone dan TypeScript diperiksa. Browser mengunjungi seluruh 36 entri dan memeriksa scope sidebar, URL aktif, kategori/studio tanpa formulir gabungan, direct search, legacy/job URL, cancel navigasi draf, lock upload/job, keyboard drawer dan 320–1440 px. Regresi engine Video/Audio/PDF/Image, Sensor Data Pribadi, perekaman/latihan Presentasi dan tanda tangan PNG/PDF menggunakan server sementara, sumber sintetis, API/FFmpeg/MediaRecorder yang tersedia serta file hasil sebenarnya. Startup Use dan Next start diuji dengan API asli serta mutasi unggahan sintetis lewat proxy pada salinan build. GPU/model nyata, layanan produksi, perangkat fisik dan browser selain Chrome tidak diuji ulang. Catatan tahap 0.18–0.19 merupakan riwayat implementasi sebelum hierarki ini.
 
 ## 1. Ringkasan Produk
 

@@ -17,7 +17,7 @@ import requests
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,7 +56,7 @@ def main():
            "PYTHONPATH": str(stage / "apps/api/src"), "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1"}
     errors = []; external = []
     with (stage / "startup.log").open("w", encoding="utf-8") as log:
-        process = subprocess.Popen([shutil.which("npm.cmd"), "start"], cwd=web, env=env, stdout=log, stderr=log,
+        process = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stage / "run.ps1"), "-Mode", "Use"], cwd=web, env=env, stdout=log, stderr=log,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             for _ in range(150):
@@ -76,16 +76,22 @@ def main():
                 context.route("**/*", network)
                 page = context.new_page(); page.set_default_timeout(25000)
                 page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("dialog", lambda dialog: dialog.accept())
                 page.goto(url + "/pdf-studio/")
-                assert page.locator(".ps-tools button").count() == 9
+                assert page.locator(".tc-tool").count() == 11
 
                 def tool(label):
-                    page.locator(".ps-tools button").filter(has=page.get_by_text(label, exact=True)).click()
+                    if page.locator(".studio-sidebar").is_visible():
+                        page.locator(".studio-sidebar").get_by_role("link", name=label, exact=True).click()
+                    else:
+                        page.get_by_role("button",name="Buka daftar alat",exact=True).click()
+                        page.get_by_role("dialog",name="Navigasi alat kerja",exact=True).get_by_role("link",name=label,exact=True).click()
 
                 def upload(paths):
+                    expect(page.get_by_label("Pilih file PDF Studio", exact=True)).to_be_enabled()
                     page.get_by_label("Pilih file PDF Studio", exact=True).set_input_files([str(path) for path in paths])
                     page.wait_for_function("!document.querySelector('.ps-upload input').disabled")
-                    assert page.locator(".ps-files li").count() == len(paths), page.locator(".ps-input").inner_text()
+                    expect(page.locator(".ps-files li")).to_have_count(len(paths))
 
                 def output(label, name):
                     page.get_by_role("button", name="Proses " + label, exact=True).click()
@@ -97,7 +103,7 @@ def main():
                     assert not page.locator(".ps-error").count(), page.locator(".ps-error").all_text_contents()
                     return path
 
-                upload([first, second])
+                tool("Gabung PDF"); upload([first, second])
                 page.get_by_role("button", name="Naikkan b.pdf", exact=True).click()
                 merged = output("Gabung PDF", "merged.pdf")
                 assert [p.extract_text().strip() for p in PdfReader(merged).pages] == ["Beta 1", "Beta 2", "Alpha 1", "Alpha 2", "Alpha 3"]
@@ -146,6 +152,7 @@ def main():
                 page.locator(".ps-input .ps-error").filter(has_text="Sisakan").wait_for()
                 page.locator(".ps-options input").fill("2"); output("Hapus halaman", "recovery.pdf")
                 tool("Ambil halaman")
+                expect(page.get_by_label("Pilih file PDF Studio", exact=True)).to_be_enabled()
                 page.get_by_label("Pilih file PDF Studio", exact=True).set_input_files(str(bad))
                 page.locator(".ps-input .ps-error").wait_for()
                 upload([first]); page.locator(".ps-options input").fill("1"); output("Ambil halaman", "final.pdf")

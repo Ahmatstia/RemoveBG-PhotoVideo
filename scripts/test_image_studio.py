@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,14 +92,16 @@ def main():
               };
               window.__toBlob=HTMLCanvasElement.prototype.toBlob;
             })();""")
-            page = context.new_page(); page.set_default_timeout(20000)
+            page = context.new_page()
+            page.on("dialog", lambda dialog: dialog.accept()); page.set_default_timeout(20000)
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(url + "/image-studio/")
+            page.goto(url + "/image-studio/resize/")
             picker = page.get_by_label("Pilih gambar", exact=True)
             process = page.get_by_role("button", name="Buat hasil", exact=True)
             assert process.is_disabled()
 
             def choose(path):
+                expect(picker).to_be_enabled()
                 picker.set_input_files(str(path))
                 process.wait_for(state="visible")
                 page.wait_for_function("!document.querySelector('.is-settings fieldset').disabled")
@@ -162,6 +164,7 @@ def main():
 
             for path in [artifacts / "animated.png", artifacts / "animated.webp", artifacts / "oversized-dimensions.png", artifacts / "wide.png"]:
                 before = page.evaluate("window.__decodes")
+                expect(picker).to_be_enabled()
                 picker.set_input_files(str(path)); page.locator(".is-error").wait_for()
                 assert page.evaluate("window.__decodes") == before
             for name, content in [("empty.png", b""), ("fake.png", b"not an image"),
@@ -206,25 +209,28 @@ def main():
 
             page.goto(url + "/?job=photo-fixture")
             page.get_by_role("button", name="Lihat hasil").click()
-            page.get_by_role("link", name="Lanjut ke Image Studio").click()
+            page.get_by_role("link", name="Resize di Image Studio").click()
             page.get_by_role("img", name="Gambar asli", exact=True).wait_for()
             assert "tanpa-latar.png" in page.locator(".is-source-name").inner_text()
             image = output("handoff.png"); assert image.getpixel((0, 0))[3] == 0
             page.screenshot(path=str(artifacts / "desktop.png"), full_page=True)
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-            assert page.locator(".mobile-nav").get_by_role("link", name="Image Studio", exact=True).is_visible()
+            page.get_by_role("button", name="Buka daftar alat", exact=True).click()
+            assert page.get_by_role("dialog", name="Navigasi alat kerja", exact=True).get_by_role("link", name="Ringkasan Image Studio", exact=True).is_visible()
+            page.get_by_role("button", name="Tutup daftar alat", exact=True).click()
             page.screenshot(path=str(artifacts / "mobile.png"), full_page=True)
             page.goto(url + "/image-studio/?photo_job=missing")
             page.get_by_role("alert").filter(has_text="tidak tersedia").wait_for()
             choose(png); output("recovered.png")
 
             page.set_viewport_size({"width": 1440, "height": 1000})
-            page.get_by_role("button", name="Foto maksimal 500 KB", exact=True).click()
-            assert "mode=target" in page.url
+            page.locator(".studio-sidebar").get_by_role("link", name="Kompres foto ke batas KB", exact=True).click()
+            assert "/image-studio/kompres/" in page.url
             target_process = page.get_by_role("button", name="Kecilkan foto", exact=True)
 
             def target_choose(path):
+                expect(picker).to_be_enabled()
                 picker.set_input_files(str(path))
                 page.wait_for_function("!document.querySelector('.is-settings fieldset').disabled")
                 assert path.name in page.locator(".is-source-name").inner_text()

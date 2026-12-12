@@ -79,7 +79,7 @@ def main():
     env={**os.environ,"MYTOOLS_PORT":str(port),"MYTOOLS_OPEN_BROWSER":"0","TMP":str(scratch),"TEMP":str(scratch),"PYTHONPATH":str(stage/"apps/api/src"),"PYTHONDONTWRITEBYTECODE":"1","HF_HUB_OFFLINE":"1"}
     errors=[];external=[]
     with (stage/"startup.log").open("w",encoding="utf-8") as log:
-        process=subprocess.Popen(["npm.cmd","start"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
+        process=subprocess.Popen(["powershell.exe","-NoProfile","-ExecutionPolicy","Bypass","-File",str(stage/"run.ps1"),"-Mode","Use"],cwd=web,env=env,stdout=log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0));(stage/"server.pid").write_text(str(process.pid))
         try:
             deadline=time.monotonic()+150
             while time.monotonic()<deadline:
@@ -96,7 +96,7 @@ def main():
                     else:external.append(request.request.url);request.abort()
                 context.route("**/*",route);context.add_init_script(SOURCES)
                 page=context.new_page();page.set_default_timeout(30000);page.on("pageerror",lambda reason:errors.append(str(reason)));page.on("dialog",lambda dialog:dialog.accept())
-                page.goto(url+"/presentation-studio/");expect(page.get_by_role("heading",name="Studio Presentasi",exact=True)).to_be_visible()
+                page.goto(url+"/presentation-studio/rekam/");expect(page.get_by_role("heading",name="Rekam presentasi",exact=True)).to_be_visible()
                 # Rejected source and device failures release any source already opened.
                 page.evaluate("window.failDisplay=true");page.get_by_role("button",name="Pilih sumber & periksa",exact=True).click();expect(page.locator(".pr-error")).to_contain_text("Izin dibatalkan")
                 page.evaluate("window.failDisplay=false;window.failDevices=true");page.get_by_role("button",name="Pilih sumber & periksa",exact=True).click();expect(page.locator(".pr-error")).to_contain_text("Perangkat tidak dapat")
@@ -164,7 +164,7 @@ def main():
                 page.wait_for_function("document.querySelector('[aria-label=\"Hasil rekaman MP4\"]').currentTime>.5")
                 result_player.evaluate("video=>video.pause()")
                 page.screenshot(path=str(stage/"presentation-result.png"),full_page=True)
-                with context.expect_page() as pending:page.get_by_role("link",name="Potong / kompres di Video Studio",exact=True).click()
+                with context.expect_page() as pending:page.get_by_role("link",name="Potong di Video Studio",exact=True).click()
                 editor=pending.value;editor.on("pageerror",lambda reason:errors.append(str(reason)))
                 expect(editor.get_by_text("rekaman-presentasi.mp4",exact=True)).to_be_visible(timeout=60000);editor.close()
                 page.reload();expect(download).to_be_visible();expect(page.locator(".pr-history li")).to_have_count(1)
@@ -178,7 +178,7 @@ def main():
                 assert page.get_by_label("Pratinjau sumber utama",exact=True).evaluate("v=>getComputedStyle(v).transform").startswith("matrix(-1")
                 page.get_by_role("button",name="Mulai merekam",exact=True).click();wait_chunks(page,2)
                 other=context.new_page();other.on("dialog",lambda dialog:dialog.accept());other.on("pageerror",lambda reason:errors.append(str(reason)))
-                other.goto(url+"/presentation-studio/");prepare(other);other.get_by_role("button",name="Mulai merekam",exact=True).click();expect(other.locator(".pr-error")).to_contain_text("tab MyTools lain")
+                other.goto(url+"/presentation-studio/rekam/");prepare(other);other.get_by_role("button",name="Mulai merekam",exact=True).click();expect(other.locator(".pr-error")).to_contain_text("tab MyTools lain")
                 other.get_by_role("button",name="Tutup pratinjau",exact=True).click()
                 other.get_by_role("button",name="Hapus cadangan Demo tugas sintetis",exact=True).click();expect(other.locator(".pr-error")).to_contain_text("tab MyTools lain")
                 expect(other.locator(".pr-history li").filter(has_text="Demo tugas sintetis")).to_have_count(1);other.close()

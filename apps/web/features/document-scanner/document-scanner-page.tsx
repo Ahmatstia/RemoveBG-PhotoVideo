@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { API, apiFetch } from "@/local-api";
 import { StudioShell } from "@/components/studio-shell";
+import { openRedactionImage } from "../privacy-redactor/image-handoff";
 import "./document-scanner.css";
 
 type Point = [number, number];
@@ -40,7 +41,7 @@ export default function DocumentScannerPage() {
   const [selected,setSelected]=useState("");
   const [phase,setPhase]=useState("");
   const [error,setError]=useState("");
-  const [preview,setPreview]=useState<{ key:string; url:string }|null>(null);
+  const [preview,setPreview]=useState<{ key:string; url:string; blob:Blob }|null>(null);
   const [previewError,setPreviewError]=useState("");
   const [retry,setRetry]=useState(0);
   const [dragging,setDragging]=useState(false);
@@ -101,7 +102,7 @@ export default function DocumentScannerPage() {
         const response=await apiFetch(API+"/api/uploads/"+page.id+"/scan-preview",{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(settingOf(page))});
         if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.detail||"Pratinjau belum dapat dibuat.");}
         const blob=await response.blob(); if(controller.signal.aborted)return;
-        url=URL.createObjectURL(blob);setPreview({key:previewKey,url});
+        url=URL.createObjectURL(blob);setPreview({key:previewKey,url,blob});
       }catch(reason){if(!controller.signal.aborted)setPreviewError(reason instanceof Error?reason.message:"Pratinjau gagal. Coba kembali.");}
     },400);
     return ()=>{clearTimeout(timer);controller.abort();if(url)URL.revokeObjectURL(url);};
@@ -197,6 +198,7 @@ export default function DocumentScannerPage() {
         {backup&&!active&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void restore()}>Buka kembali draf scan</button>}
         {backup&&!active&&<button type="button" className="ds-discard" disabled={busy} onClick={()=>{setBackup(null);setError("");}}>Buang draf scan</button>}
       </section>}
+      {page && <div className="ds-next"><button type="button" className="secondary-button" disabled={busy || !!validation || dragging || preview?.key !== previewKey} onClick={() => { if (!preview || preview.key !== previewKey) return; try { openRedactionImage(preview.blob); } catch (reason) { setError(reason instanceof Error ? reason.message : "Gambar belum dapat diteruskan."); } }}>Sensor gambar pratinjau halaman aktif</button><small>Hanya gambar pratinjau halaman ini; tidak mengubah PDF scan atau halaman lainnya.</small></div>}
       <p className="ds-footnote">Maks. 8.192 piksel per sisi foto. Hasil diperkecil bila perlu ke sisi terpanjang 3.000 piksel dan maksimal 40 MP total. Draf hanya berada di tab ini; unduh hasil sebelum menutupnya. Salinan unggahan dibersihkan setelah ekspor; hasil mengikuti retensi tujuh hari. Pelurusan tidak dapat memulihkan tulisan buram atau bagian yang tidak terfoto.</p>
       </div>
     </StudioShell>

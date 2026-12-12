@@ -1,6 +1,3 @@
-import type { Metadata } from "next";
-import ImageStudioPage from "@/features/image-studio/image-studio-page";
-
-export const metadata: Metadata = { title: "Image Studio — MyTools", description: "Ubah ukuran, format, dan kualitas gambar di browser." };
-
-export default function Page() { return <ImageStudioPage />; }
+export const metadata = {"title": "Image Studio — MyTools", "description": "Resize, kompres ke batas KB, konversi format, dan hapus latar foto."};
+import StudioLanding from "@/features/tool-catalog/landing-pages";
+export default function Page() { return <StudioLanding studio="image"/>; }

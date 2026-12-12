@@ -462,8 +462,8 @@ summary:focus-visible {
 
 .studio-layout {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
   flex: 1;
 }
@@ -472,10 +472,10 @@ summary:focus-visible {
   position: sticky;
   top: 78px;
   display: grid;
-  gap: 10px;
+  gap: 18px;
   max-height: calc(100vh - 96px);
   overflow-y: auto;
-  padding: 10px 10px 12px;
+  padding: 14px 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -497,6 +497,10 @@ summary:focus-visible {
   margin-top: 2px;
   color: var(--accent);
 }
+
+.studio-sidebar-note div { display: grid; gap: 2px; }
+.studio-sidebar-note strong { color: var(--muted); font-size: 12px; font-weight: 600; }
+.studio-sidebar-note span { font-size: 11px; }
 
 .studio-main {
   min-width: 0;
@@ -590,8 +594,9 @@ summary:focus-visible {
 }
 
 .studio-drawer {
-  width: min(304px, 86vw);
+  width: min(320px, calc(100vw - 24px));
   height: 100%;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -628,7 +633,7 @@ summary:focus-visible {
 .studio-drawer-body {
   flex: 1;
   overflow-y: auto;
-  padding: 12px;
+  padding: 16px 12px max(20px, env(safe-area-inset-bottom));
 }
 
 /* ==========================================================================
@@ -637,11 +642,12 @@ summary:focus-visible {
 
 .tool-navigation {
   display: grid;
-  gap: 6px;
+  gap: 14px;
 }
 
-.tool-nav-group {
-  border-radius: var(--radius-sm);
+.tool-nav-group + .tool-nav-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .tool-nav-group > summary {
@@ -649,18 +655,18 @@ summary:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 8px;
+  min-height: 38px;
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
-  color: var(--muted-light);
-  font-family: var(--font-display-stack);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
   list-style: none;
   cursor: pointer;
 }
 
-.tool-nav-group > summary::-webkit-details-marker {
+.tool-nav-group > summary::-webkit-details-marker,
+.tool-nav-studio > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -670,32 +676,40 @@ summary:focus-visible {
   gap: 8px;
 }
 
+.tool-nav-group-label > span { flex: 1; }
+.tool-nav-group-label > svg { flex-shrink: 0; }
+
 .tool-nav-group > summary:hover {
   background: var(--surface-subtle);
   color: var(--text-secondary);
 }
 
 .tool-nav-chevron {
+  flex-shrink: 0;
+  color: var(--muted-light);
+  transform: rotate(-90deg);
   transition: transform 0.16s ease;
 }
 
-.tool-nav-group[open] > summary .tool-nav-chevron {
-  transform: rotate(180deg);
+.tool-nav-group[open] > summary .tool-nav-chevron,
+.tool-nav-studio[open] > summary .tool-nav-chevron {
+  transform: rotate(0);
 }
 
 .tool-nav-items {
   display: grid;
-  gap: 1px;
-  padding: 2px 0;
+  gap: 3px;
+  padding: 4px 0 0;
 }
 
 .tool-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
-  min-height: 33px;
-  padding: 5px 10px;
+  min-height: 44px;
+  padding: 8px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -709,7 +723,7 @@ summary:focus-visible {
 }
 
 .tool-nav-item:hover {
-  background: var(--surface-soft);
+  background: var(--surface-subtle);
   color: var(--text);
 }
 
@@ -717,6 +731,7 @@ summary:focus-visible {
   background: var(--accent-soft);
   color: var(--accent-dark);
   font-weight: 600;
+  box-shadow: inset 3px 0 var(--accent);
 }
 
 .tool-nav-icon {
@@ -734,10 +749,30 @@ summary:focus-visible {
 }
 
 .tool-nav-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
+
+.tool-nav-parent { font-weight: 600; }
+.tool-nav-parent .tool-nav-icon { background: var(--surface-soft); color: var(--text-secondary); }
+.tool-nav-forward { flex-shrink: 0; color: var(--muted-light); }
+.tool-nav-category-link { min-height: 38px; font-size: 12px; color: var(--muted); }
+.tool-nav-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.tool-nav-meta { color: var(--muted-light); font-size: 11px; font-weight: 400; line-height: 1.4; }
+.tool-nav-back { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 7px 10px; border-radius: var(--radius-sm); color: var(--muted); font-size: 12px; font-weight: 500; text-decoration: none; }
+.tool-nav-back:hover { background: var(--surface-subtle); color: var(--accent-dark); }
+.tool-nav-studio > summary { display: flex; align-items: center; gap: 10px; min-height: 70px; padding: 10px 8px 14px; cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
+.tool-nav-studio > summary:hover { background: var(--surface-subtle); }
+.tool-nav-studio-icon { display: grid; place-items: center; width: 36px; height: 40px; flex-shrink: 0; border: 1px solid var(--accent-border); border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.tool-nav-studio-title { color: var(--text); font-family: var(--font-display-stack); font-size: 14px; font-weight: 700; line-height: 1.4; }
+.tool-nav-feature-tree { display: grid; gap: 4px; margin: 4px 0 4px 18px; padding-left: 12px; border-left: 1px solid var(--border-strong); }
+.tool-nav-feature-tree .tool-nav-item { gap: 7px; padding-left: 9px; }
+.tool-nav-feature-tree .tool-nav-item::before { content: ""; position: absolute; left: -13px; top: 50%; width: 12px; border-top: 1px solid var(--border-strong); }
+.tool-nav-feature-tree .tool-nav-icon { width: 20px; height: 20px; }
+.tool-navigation a[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.tool-navigation a:focus-visible, .tool-navigation summary:focus-visible { outline-offset: -2px; }
 
 /* ==========================================================================
    Shared Workspace Panel, Form Controls, Buttons & States
@@ -2310,3 +2345,5 @@ textarea.control {
     transition-duration: 0.01ms !important;
   }
 }
+
+body:has(.studio-drawer-backdrop), body:has(.cmd-backdrop) { overflow: hidden; }

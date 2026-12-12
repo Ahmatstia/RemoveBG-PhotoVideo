@@ -3,6 +3,8 @@
 import { ArrowDown, ArrowUp, Download, FileText, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { API, apiFetch } from "@/local-api";
+import { operationHref } from "@/features/tool-catalog/hierarchy";
+import { useClientReady, useDraftWarning } from "@/components/use-draft-warning";
 import { StudioShell } from "@/components/studio-shell";
 import "./pdf-studio.css";
 
@@ -29,8 +31,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-export default function PdfStudioPage() {
-  const [operation, setOperation] = useState<Operation>("merge");
+export default function PdfStudioPage({ initialOperation = "merge" }: { initialOperation?: Operation }) {
+  const [operation, setOperation] = useState<Operation>(initialOperation);
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [pages, setPages] = useState("");
   const [rotation, setRotation] = useState(90);
@@ -45,12 +47,19 @@ export default function PdfStudioPage() {
   const version = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
   const active = !!job && ["queued", "running"].includes(job.state);
-  const busy = active || !!uploading || starting;
+  const ready = useClientReady();
+  const busy = !ready || active || !!uploading || starting;
   const tool = TOOLS.find((item) => item[0] === operation)!;
   const many = operation === "merge" || operation === "images-to-pdf";
   const selectedPages = ["split", "extract", "organize", "delete", "rotate", "pdf-to-images"].includes(operation);
 
   function discard(items: Uploaded[]) { items.forEach((item) => { void request("/api/uploads/" + item.id, { method: "DELETE" }).catch(() => {}); }); }
+  useDraftWarning(busy || files.length > 0);
+  useEffect(() => {
+    if (operation === initialOperation) return;
+    const destination = operationHref("pdf", operation);
+    if (destination) window.location.replace(destination + (job ? "?job=" + encodeURIComponent(job.id) : ""));
+  }, [operation, initialOperation, job?.id]);
   useEffect(() => () => { version.current++; discard(staged.current); }, []);
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("job");
@@ -88,20 +97,13 @@ export default function PdfStudioPage() {
     return () => { mounted = false; clearTimeout(timer); };
   }, [job?.id, job?.state]);
 
-  function selectTool(value: Operation) {
-    window.history.replaceState(null, "", "/pdf-studio/");
-    version.current++; discard(staged.current); staged.current = [];
-    setFiles([]); setJob(null); setOperation(value); setPages(""); setError("");
-    if (picker.current) picker.current.value = "";
-  }
-
   async function upload(chosen: FileList | null) {
     if (!chosen?.length || busy) return;
     const incoming = Array.from(chosen);
     if ((!many && files.length + incoming.length > 1) || files.length + incoming.length > 10) { setError(many ? "Maksimal 10 file. Hapus file yang tidak diperlukan." : "Operasi ini memakai satu PDF. Hapus file sebelumnya untuk menggantinya."); return; }
     if (incoming.some((file) => !file.size || file.size > 25 * 1048576) || incoming.reduce((sum, file) => sum + file.size, files.reduce((sum, file) => sum + file.details.size, 0)) > 100 * 1048576) { setError("File tidak boleh kosong; maksimal 25 MB per file dan 100 MB total."); return; }
     const current = ++version.current;
-    window.history.replaceState(null, "", "/pdf-studio/");
+    window.history.replaceState(null, "", operationHref("pdf", operation) ?? "/pdf-studio/");
     setError(""); setJob(null);
     const added: Uploaded[] = [];
     try {
@@ -134,7 +136,7 @@ export default function PdfStudioPage() {
     try {
       const accepted = await request<Job>("/api/jobs", { method: "POST", body: form });
       staged.current = []; setFiles([]); setJob(accepted);
-      window.history.replaceState(null, "", "/pdf-studio/?" + new URLSearchParams({ job: accepted.id }));
+      window.history.replaceState(null, "", (operationHref("pdf", operation) ?? "/pdf-studio/") + "?" + new URLSearchParams({ job: accepted.id }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Pekerjaan belum dapat dimulai."); }
     finally { setStarting(false); }
   }
@@ -143,28 +145,23 @@ export default function PdfStudioPage() {
     <StudioShell
       activeTool="pdf-studio"
       category="Dokumen"
-      title="PDF Studio"
-      description="Rapikan dokumen, atur halaman, dan ubah format. Pilih alat, tambahkan file, lalu periksa hasilnya."
+      title={TOOLS.find(item => item[0] === operation)![1]}
+      description={TOOLS.find(item => item[0] === operation)![2]}
+      activeFeature={`pdf-${operation}`}
+      navDisabled={busy}
       actions={
         <>
-          <a className="secondary-button" href="/pdf-studio/editor/?draw_signature=1#buat-tanda-tangan">
+          <a className="secondary-button" href={busy ? undefined : "/pdf-studio/tanda-tangan/"} aria-disabled={busy || undefined}>
             Buat tanda tangan
           </a>
-          <a className="secondary-button" href="/pdf-studio/editor/">
+          <a className="secondary-button" href={busy ? undefined : "/pdf-studio/editor/"} aria-disabled={busy || undefined}>
             Isi &amp; tanda tangan
           </a>
         </>
       }
     >
       <div className="ps-main">
-        <nav className="ps-tools" aria-label="Alat PDF">
-          {TOOLS.map(([key, label, description]) => (
-            <button key={key} type="button" aria-pressed={operation === key} disabled={busy} onClick={() => selectTool(key)}>
-              <b>{label}</b>
-              <span>{description}</span>
-            </button>
-          ))}
-        </nav>
+
         <div className="ps-workspace">
           <section className="ps-input" aria-labelledby="pdf-input-title"><h2 id="pdf-input-title">{tool[1]}</h2><p>{tool[2]}</p>
             <label className="ps-upload"><Upload size={22} /><b>{many ? "Pilih file atau tambahkan lagi" : "Pilih satu PDF"}</b><span>{operation === "images-to-pdf" ? "JPG, PNG, WebP; transparansi menjadi putih" : "PDF biasa tanpa password atau formulir interaktif"}</span><input ref={picker} aria-label="Pilih file PDF Studio" type="file" disabled={busy} multiple={many} accept={operation === "images-to-pdf" ? ".jpg,.jpeg,.png,.webp" : ".pdf"} onChange={(event) => { void upload(event.target.files); event.target.value = ""; }} /></label>

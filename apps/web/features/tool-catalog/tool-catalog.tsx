@@ -1,102 +1,42 @@
 "use client";
 
-import {
-  ArrowDownToLine,
-  ArrowUpRight,
-  AudioLines,
-  ChartNoAxesCombined,
-  ChevronDown,
-  Clapperboard,
-  Database,
-  FilePenLine,
-  FileSearch,
-  FileStack,
-  Film,
-  ImageDown,
-  ImagePlus,
-  Mic,
-  PenTool,
-  Presentation,
-  ScanLine,
-  Scissors,
-  Search,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, ChevronDown, Search, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { type CatalogTool, findTools, TOOL_CATALOG, TOOL_CATEGORIES, type ToolCategory } from "./catalog";
+import { findTools, TOOL_CATEGORIES, type ToolCategory } from "./catalog";
+import { CATEGORIES, studioOverview } from "./hierarchy";
+import { toolIcon } from "./catalog-icons";
 import "./tool-catalog.css";
 
 type Props = {
   blocked: boolean;
   category: ToolCategory | "Semua";
+  fixedCategory?: boolean;
+  hideIntro?: boolean;
   onCategoryChange: (category: ToolCategory | "Semua") => void;
-  onSelectMedia: (tool: NonNullable<CatalogTool["mediaTool"]>) => void;
 };
 
 const EXAMPLES = ["foto 500 KB", "gabung PDF", "rekam presentasi", "ambil teks"];
 
-function toolIcon(id: string) {
-  switch (id) {
-    case "photo-size":
-      return ImageDown;
-    case "pdf":
-      return FileStack;
-    case "signature":
-      return PenTool;
-    case "practice":
-      return Sparkles;
-    case "image":
-      return ImagePlus;
-    case "scan":
-      return ScanLine;
-    case "ocr":
-      return FileSearch;
-    case "pdf-editor":
-      return FilePenLine;
-    case "presentation":
-      return Presentation;
-    case "video-studio":
-      return Film;
-    case "audio-studio":
-      return AudioLines;
-    case "photo":
-      return Scissors;
-    case "video":
-      return Clapperboard;
-    case "transcription":
-      return Mic;
-    case "download":
-      return ArrowDownToLine;
-    case "analysis":
-      return ChartNoAxesCombined;
-    case "scraping":
-      return Database;
-    default:
-      return FileStack;
-  }
-}
-
-export function ToolCatalog({ blocked, category, onCategoryChange, onSelectMedia }: Props) {
+export function ToolCatalog({ blocked, category, onCategoryChange, fixedCategory = false, hideIntro = false }: Props) {
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const results = findTools(query, category);
 
   function reset() {
     setQuery("");
-    onCategoryChange("Semua");
+    onCategoryChange(fixedCategory ? category : "Semua");
     input.current?.focus();
   }
 
   return (
     <section id="tool-catalog" className="tc-catalog" aria-label="Katalog alat MyTools">
       <div className="tc-hero">
-        <div className="tc-hero-copy">
-          <h1>Apa yang ingin kamu kerjakan hari ini?</h1>
+        {!hideIntro && <div className="tc-hero-copy">
+          <h2>Apa yang ingin kamu kerjakan hari ini?</h2>
           <p>
-            Pilih alat untuk mengolah media, dokumen PDF, atau riset data. Semua pekerjaan dijalankan langsung di perangkatmu.
+            Pilih alat untuk mengolah media, dokumen PDF, atau riset data. Cari alat berdasarkan pekerjaan yang ingin diselesaikan.
           </p>
-        </div>
+        </div>}
 
         <div className="tc-search-block">
           <label className="sr-only" htmlFor="tool-search">
@@ -137,7 +77,7 @@ export function ToolCatalog({ blocked, category, onCategoryChange, onSelectMedia
                 type="button"
                 onClick={() => {
                   setQuery(example);
-                  onCategoryChange("Semua");
+                  onCategoryChange(fixedCategory ? category : "Semua");
                   input.current?.focus();
                 }}
               >
@@ -149,9 +89,9 @@ export function ToolCatalog({ blocked, category, onCategoryChange, onSelectMedia
       </div>
 
       <div className="tc-controls-bar">
-        <div className="tc-filter" role="tablist" aria-label="Filter kategori alat">
+        {!fixedCategory && <div className="tc-filter" role="tablist" aria-label="Filter kategori alat">
           {(["Semua", ...TOOL_CATEGORIES] as const).map((item) => {
-            const count = item === "Semua" ? TOOL_CATALOG.length : TOOL_CATALOG.filter((tool) => tool.category === item).length;
+            const count = findTools("", item).length;
             const active = category === item;
             return (
               <button
@@ -162,12 +102,12 @@ export function ToolCatalog({ blocked, category, onCategoryChange, onSelectMedia
                 className={`tc-filter-tab${active ? " is-active" : ""}`}
                 onClick={() => onCategoryChange(item)}
               >
-                <span>{item}</span>
+                <span>{item === "Semua" ? item : CATEGORIES[item].title}</span>
                 <small className="tabular-nums">{count}</small>
               </button>
             );
           })}
-        </div>
+        </div>}
 
         <div className="tc-result-meta">
           <p role="status" aria-live="polite" aria-atomic="true">
@@ -205,24 +145,14 @@ export function ToolCatalog({ blocked, category, onCategoryChange, onSelectMedia
                       event.preventDefault();
                       return;
                     }
-                    if (
-                      tool.mediaTool &&
-                      event.button === 0 &&
-                      !event.metaKey &&
-                      !event.ctrlKey &&
-                      !event.shiftKey &&
-                      !event.altKey
-                    ) {
-                      event.preventDefault();
-                      onSelectMedia(tool.mediaTool);
-                    }
+
                   }}
                 >
                   <div className="tc-tool-top">
                     <span className="tc-tool-icon" aria-hidden="true">
                       <Icon size={18} strokeWidth={2} />
                     </span>
-                    <span className="tc-tool-category">{tool.category}</span>
+                    <span className="tc-tool-category">{tool.studio && !tool.overview ? studioOverview(tool.studio).title : CATEGORIES[tool.category].title}</span>
                     <ArrowUpRight size={16} className="tc-tool-arrow" aria-hidden="true" />
                   </div>
                   <h3>{tool.title}</h3>

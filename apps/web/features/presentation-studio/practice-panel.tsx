@@ -1,7 +1,7 @@
 "use client";
 
 import { Download,Pause,Play,RotateCcw,Square } from "lucide-react";
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useLayoutEffect,useRef,useState } from "react";
 import { type RecorderState } from "./recorder";
 import { MAX_SCRIPT_LENGTH,practiceClock,promptPosition,targetSeconds } from "./practice-model";
 import "./practice-panel.css";
@@ -60,7 +60,7 @@ export function PracticePanel({visible,recordingState,recordingElapsed,onPauseRe
     const timer=setInterval(()=>{if(manualClock.current.running)setManualElapsed((manualClock.current.elapsed+performance.now()-manualClock.current.since)/1000);},100);
     return ()=>clearInterval(timer);
   },[manual,linked]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!visible||!running||!auto||!text.trim())return;
     let frame=0,last=performance.now(),position=viewport.current?.scrollTop??0,rendered=position;
     function scroll(){

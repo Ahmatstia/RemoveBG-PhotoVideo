@@ -1,4 +1,3 @@
-import AudioStudioPage from "@/features/audio-studio/audio-studio-page";
-
-export const metadata = { title: "Audio Studio — MyTools", description: "Ambil audio dari video, potong audio, dan konversi format secara lokal." };
-export default function Page() { return <AudioStudioPage />; }
+export const metadata = {"title": "Audio Studio — MyTools", "description": "Ambil suara dari video, potong, dan konversi audio."};
+import StudioLanding from "@/features/tool-catalog/landing-pages";
+export default function Page() { return <StudioLanding studio="audio"/>; }

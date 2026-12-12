@@ -5,9 +5,9 @@
     "apps/web"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace=apps/web",
+    "dev": "node scripts/dev.mjs",
     "build": "npm run build --workspace=apps/web",
-    "start": "npm run start --workspace=apps/web",
+    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./run.ps1 -Mode Use",
     "lint": "npm run lint --workspace=apps/web"
   }
 }

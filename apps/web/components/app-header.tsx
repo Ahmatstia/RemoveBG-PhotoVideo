@@ -3,39 +3,35 @@
 import { Layers, Menu, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ToolCategory } from "@/features/tool-catalog/catalog";
-import type { MediaTool } from "@/components/tool-navigation";
 import { ToolCommandDialog } from "@/components/tool-command-dialog";
 
 export type HeaderNavKey = "Beranda" | ToolCategory;
 
 const NAV_LINKS: Array<{ key: HeaderNavKey; label: string; href: string }> = [
   { key: "Beranda", label: "Beranda", href: "/" },
-  { key: "Media", label: "Media", href: "/?category=Media" },
-  { key: "Dokumen", label: "Dokumen", href: "/?category=Dokumen" },
-  { key: "Riset & Data", label: "Riset & Data", href: "/?category=Riset%20%26%20Data" },
+  { key: "Media", label: "Produksi Media", href: "/produksi-media/" },
+  { key: "Dokumen", label: "Dokumen", href: "/dokumen/" },
+  { key: "Riset & Data", label: "Riset & Data", href: "/riset-data/" },
 ];
 
 type Props = {
   activeNav?: HeaderNavKey;
   showSidebarToggle?: boolean;
   onOpenSidebar?: () => void;
-  onSelectNav?: (key: HeaderNavKey) => void;
-  onNavigateHome?: () => void;
-  onSelectMedia?: (tool: MediaTool) => void;
+  disabled?: boolean;
 };
 
 export function AppHeader({
   activeNav = "Beranda",
   showSidebarToggle = false,
   onOpenSidebar,
-  onSelectNav,
-  onNavigateHome,
-  onSelectMedia,
+  disabled = false,
 }: Props) {
   const [commandOpen, setCommandOpen] = useState(false);
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      if (disabled) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setCommandOpen((current) => !current);
@@ -43,7 +39,8 @@ export function AppHeader({
     };
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, []);
+  }, [disabled]);
+  useEffect(() => { if (disabled) setCommandOpen(false); }, [disabled]);
 
   return (
     <>
@@ -61,13 +58,11 @@ export function AppHeader({
               </button>
             )}
             <a
-              href="/"
+              href={disabled ? undefined : "/"}
+              aria-disabled={disabled || undefined}
               className="app-brand"
               onClick={(event) => {
-                if (onNavigateHome && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                  event.preventDefault();
-                  onNavigateHome();
-                }
+                if (disabled) { event.preventDefault(); return; }
               }}
             >
               <span className="app-brand-mark" aria-hidden="true">
@@ -83,14 +78,12 @@ export function AppHeader({
               return (
                 <a
                   key={item.key}
-                  href={item.href}
+                  href={disabled ? undefined : item.href}
+                  aria-disabled={disabled || undefined}
                   className={`app-header-link${isActive ? " is-active" : ""}`}
                   aria-current={isActive ? "page" : undefined}
                   onClick={(event) => {
-                    if (onSelectNav && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                      event.preventDefault();
-                      onSelectNav(item.key);
-                    }
+                    if (disabled) { event.preventDefault(); return; }
                   }}
                 >
                   {item.label}
@@ -105,6 +98,7 @@ export function AppHeader({
               className="header-search-btn"
               onClick={() => setCommandOpen(true)}
               aria-label="Cari alat cepat"
+              disabled={disabled}
             >
               <Search size={15} aria-hidden="true" />
               <span>Cari alat</span>
@@ -117,7 +111,6 @@ export function AppHeader({
       <ToolCommandDialog
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
-        onSelectMedia={onSelectMedia}
       />
     </>
   );

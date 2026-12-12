@@ -61,7 +61,7 @@ def main():
            "PYTHONPATH": str(stage / "apps/api/src"), "PYTHONDONTWRITEBYTECODE": "1", "HF_HUB_OFFLINE": "1"}
     errors = []; external = []
     with (stage / "startup.log").open("w", encoding="utf-8") as log:
-        process = subprocess.Popen(["npm.cmd", "start"], cwd=web, env=env, stdout=log, stderr=subprocess.STDOUT,
+        process = subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stage / "run.ps1"), "-Mode", "Use"], cwd=web, env=env, stdout=log, stderr=subprocess.STDOUT,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             deadline = time.monotonic() + 150
@@ -87,17 +87,23 @@ def main():
                 context.route("**/*", route)
                 page = context.new_page(); page.set_default_timeout(25000)
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(url + "/video-studio/")
+                page.on("dialog", lambda dialog: dialog.accept())
+                page.goto(url + "/video-studio/potong/")
                 expect(page.locator(".vs-invalid")).to_have_count(0)
 
                 def tool(label):
-                    page.locator(".vs-tools button").filter(has=page.get_by_text(label, exact=True)).click()
+                    if page.locator(".studio-sidebar").is_visible():
+                        page.locator(".studio-sidebar").get_by_role("link", name=label, exact=True).click()
+                    else:
+                        page.get_by_role("button",name="Buka daftar alat",exact=True).click()
+                        page.get_by_role("dialog",name="Navigasi alat kerja",exact=True).get_by_role("link",name=label,exact=True).click()
 
                 def upload(path):
+                    expect(page.get_by_label("File Video Studio", exact=True)).to_be_enabled()
                     page.get_by_label("File Video Studio", exact=True).set_input_files(str(path))
                     expect(page.locator(".vs-source-info b")).to_have_text(path.name)
                     expect(page.get_by_label("File Video Studio", exact=True)).to_be_enabled()
-                    assert not page.locator(".vs-main > .vs-error").count()
+                    assert not page.locator(".vs-error[role=alert]").count()
 
                 def output(button):
                     page.get_by_role("button", name=button, exact=True).click()
@@ -142,7 +148,7 @@ def main():
 
                 page.evaluate("async () => { window.oldVideoStudioResult = document.querySelector('.vs-result video'); await window.oldVideoStudioResult.play(); }")
                 tool("Kompres video")
-                page.wait_for_function("window.oldVideoStudioResult.paused && window.oldVideoStudioResult.getAttribute('src') === null")
+                page.wait_for_function("typeof window.oldVideoStudioResult==='undefined' || (window.oldVideoStudioResult.paused && window.oldVideoStudioResult.getAttribute('src') === null)")
                 for preset in ("small", "balanced", "quality"):
                     tool("Kompres video"); upload(source)
                     page.get_by_label("Preset kompresi", exact=True).select_option(preset)
@@ -159,8 +165,9 @@ def main():
                 print("Silent video retained without adding an audio track; actual savings/size warning OK", flush=True)
 
                 tool("Potong video"); upload(source)
+                expect(page.get_by_label("File Video Studio", exact=True)).to_be_enabled()
                 page.get_by_label("File Video Studio", exact=True).set_input_files(str(bad))
-                page.locator(".vs-main > .vs-error").wait_for()
+                page.locator(".vs-error[role=alert]").wait_for()
                 assert page.locator(".vs-source-info b").inner_text() == source.name
                 upload(source); output("Simpan potongan video")
                 tool("Kompres video"); upload(longer)
@@ -268,8 +275,8 @@ def main():
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.screenshot(path=str(stage / "video-mobile.png"), full_page=True)
-                page.goto(url + "/video-studio/?job=missing-synthetic-job")
-                page.locator(".vs-main > .vs-error").wait_for()
+                page.goto(url + "/video-studio/potong/?job=missing-synthetic-job")
+                page.locator(".vs-error[role=alert]").wait_for()
                 tool("Kompres video"); upload(source)
                 def missing_file(route):
                     response = route.fetch(); data = response.json()
@@ -277,7 +284,7 @@ def main():
                 pattern = "**/api/jobs/" + completed_url.split("job=")[1]
                 context.route(pattern, missing_file)
                 page.goto(completed_url)
-                page.locator(".vs-main > .vs-error").filter(has_text="tidak tersedia di disk").wait_for()
+                page.locator(".vs-error[role=alert]").filter(has_text="tidak tersedia di disk").wait_for()
                 assert not page.locator(".vs-result").count()
                 context.unroute(pattern, missing_file)
                 assert not errors, errors

@@ -204,9 +204,11 @@ export default function PdfEditorPage() {
       activeTool="pdf-editor"
       category="Dokumen"
       title="Isi & tanda tangan PDF"
+      activeFeature="pdf-editor"
+      navDisabled={busy}
       description="Tambahkan nama, tanggal, dan gambar tanda tangan. Pilih halaman, atur posisi, lalu ekspor PDF baru."
       maxWidth="wide"
-      actions={<a className="secondary-button" href="/pdf-studio/">Kembali ke PDF Studio</a>}
+      actions={<a className="secondary-button" href={busy ? undefined : "/pdf-studio/"} aria-disabled={busy || undefined}>Kembali ke PDF Studio</a>}
     >
       <div className="pe-main">
         <section className="pe-upload-bar"><label><Upload size={18} /><b>{pdf ? "Ganti PDF" : "Pilih PDF"}</b><input aria-label="PDF untuk diisi" type="file" accept=".pdf" disabled={busy || !font} onChange={(event) => { void upload(event.target.files?.[0], "pdf"); event.target.value = ""; }} /><span>{pdf?.filename || "PDF biasa, maksimal 25 MB / 200 halaman"}</span></label><label><ImagePlus size={18} /><b>{signature ? "Ganti PNG tanda tangan" : "Pilih PNG tanda tangan"}</b><input aria-label="PNG tanda tangan" type="file" accept=".png" disabled={busy || !font} onChange={(event) => { void upload(event.target.files?.[0], "signature"); event.target.value = ""; }} /><span>{signature?.filename || "Opsional · PNG transparan · 5 MB / 4 MP"}</span></label></section>

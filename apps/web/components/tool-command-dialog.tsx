@@ -3,18 +3,20 @@
 import { ArrowUpRight, AudioLines, Database, FileText, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type CatalogTool, findTools } from "@/features/tool-catalog/catalog";
-import type { MediaTool } from "@/components/tool-navigation";
+import { useModalFocus } from "./use-modal-focus";
+import { studioOverview } from "@/features/tool-catalog/hierarchy";
 
 type Props = {
   open: boolean;
   onClose: () => void;
-  onSelectMedia?: (tool: MediaTool) => void;
 };
 
-export function ToolCommandDialog({ open, onClose, onSelectMedia }: Props) {
+export function ToolCommandDialog({ open, onClose }: Props) {
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  useModalFocus(open, dialog);
   const results = findTools(query, "Semua");
 
   useEffect(() => {
@@ -45,16 +47,13 @@ export function ToolCommandDialog({ open, onClose, onSelectMedia }: Props) {
 
   function activateTool(tool: CatalogTool) {
     onClose();
-    if (tool.mediaTool && onSelectMedia) {
-      onSelectMedia(tool.mediaTool);
-      return;
-    }
     window.location.href = tool.href;
   }
 
   return (
     <div
       className="cmd-backdrop"
+      ref={dialog}
       role="dialog"
       aria-modal="true"
       aria-label="Cari dan buka alat"
@@ -110,21 +109,14 @@ export function ToolCommandDialog({ open, onClose, onSelectMedia }: Props) {
                   aria-selected={isSelected}
                   className={`cmd-item${isSelected ? " is-selected" : ""}`}
                   onMouseEnter={() => setSelectedIndex(index)}
-                  onClick={(event) => {
-                    if (tool.mediaTool && onSelectMedia && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                      event.preventDefault();
-                      activateTool(tool);
-                    } else {
-                      onClose();
-                    }
-                  }}
+                  onClick={() => onClose()}
                 >
                   <span className="cmd-item-icon" aria-hidden="true">
                     <Icon size={16} />
                   </span>
                   <span className="cmd-item-copy">
                     <strong>{tool.title}</strong>
-                    <small>{tool.description}</small>
+                    <small>{tool.studio && !tool.overview ? `${studioOverview(tool.studio).title} · ` : ""}{tool.description}</small>
                   </span>
                   <span className="cmd-item-meta">
                     <span>{tool.category}</span>

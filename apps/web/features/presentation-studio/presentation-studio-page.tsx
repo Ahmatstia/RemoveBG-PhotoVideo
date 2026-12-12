@@ -26,11 +26,11 @@ function mediaError(reason:unknown){
   return reason instanceof Error?reason.message:"Perekaman belum dapat dimulai. Siapkan ulang perangkat.";
 }
 
-export default function PresentationStudioPage(){
+export default function PresentationStudioPage({practiceMode=false}:{practiceMode?:boolean}){
   const [ready,setReady]=useState(false);
-  const [practice,setPractice]=useState(false);
+  const practice=practiceMode;
   const [practiceValid,setPracticeValid]=useState(true);
-  const [options,setOptions]=useState<CaptureOptions>({mode:"screen",camera:true,microphone:true,sourceAudio:false,microphoneId:"",cameraId:"",position:"bottom-right",cameraSize:25,cameraMirror:false});
+  const [options,setOptions]=useState<CaptureOptions>({mode:practiceMode?"camera":"screen",camera:true,microphone:true,sourceAudio:false,microphoneId:"",cameraId:"",position:"bottom-right",cameraSize:25,cameraMirror:false});
   const [name,setName]=useState("");
   const [devices,setDevices]=useState<MediaDeviceInfo[]>([]);
   const [capture,setCapture]=useState<PresentationRecorder|null>(null);
@@ -94,11 +94,6 @@ export default function PresentationStudioPage(){
     return ()=>abort.abort();
   },[]);
   useEffect(()=>{
-    if(new URLSearchParams(window.location.search).get("practice")==="1"){
-      setPractice(true);setOptions(old=>({...old,mode:"camera",sourceAudio:false}));
-    }
-  },[]);
-  useEffect(()=>{
     if(!job||!jobActive)return;let keep=true;let timer:ReturnType<typeof setTimeout>;
     const poll=async()=>{try{
       const response=await apiFetch(API+"/api/jobs/"+job.id,{cache:"no-store"});if(!keep)return;
@@ -110,11 +105,6 @@ export default function PresentationStudioPage(){
     void poll();return ()=>{keep=false;clearTimeout(timer);};
   },[job?.id,jobActive]);
   function changed(changes:Partial<CaptureOptions>){if(settingsBlocked)return;setOptions(old=>({...old,...changes}));setError("");}
-  function workflow(value:boolean){
-    if(settingsBlocked)return;setPractice(value);setError("");
-    if(value)setOptions(old=>({...old,mode:"camera",sourceAudio:false}));
-    const url=new URL(window.location.href);if(value)url.searchParams.set("practice","1");else url.searchParams.delete("practice");window.history.replaceState(null,"",url.pathname+url.search);
-  }
   function mirrorCamera(value:boolean){
     if(blocked)return;
     if(capture&&state==="ready")capture.options={...capture.options,cameraMirror:value};
@@ -127,9 +117,9 @@ export default function PresentationStudioPage(){
     const abort=new AbortController();controller.current=abort;
     try{
       const session=await prepareCapture({...options},{
-        state:value=>{if(mounted.current){setState(value);if(value==="done"){setCapture(null);live.current=null;}}},
+        state:value=>{if(mounted.current){setState(value);if(live.current)setElapsed(live.current.elapsed());if(value==="done"){setCapture(null);live.current=null;}}},
         notice:text=>{if(mounted.current)setNotice(text);},
-        ready:(record,blobs,saved)=>{if(!mounted.current)return;memory.current={id:record.id,blobs};setDurable(saved);setCurrent(record);setElapsed(record.duration);showRaw(blobs);void refresh();setJob(null);window.history.replaceState(null,"","/presentation-studio/"+(practice?"?practice=1":""));},
+        ready:(record,blobs,saved)=>{if(!mounted.current)return;memory.current={id:record.id,blobs};setDurable(saved);setCurrent(record);setElapsed(record.duration);showRaw(blobs);void refresh();setJob(null);window.history.replaceState(null,"",(practice?"/presentation-studio/latihan/":"/presentation-studio/rekam/"));},
       },abort.signal);
       if(abort.signal.aborted||!mounted.current){session.close();return;}
       live.current=session;setCapture(session);setState("ready");setElapsed(0);setMicMuted(false);setSourceMuted(false);
@@ -141,7 +131,7 @@ export default function PresentationStudioPage(){
   async function start(){if(!capture||blocked||state!=="ready"||(practice&&!practiceValid))return;setPhase("Menyiapkan cadangan lokal…");setError("");try{await capture.start(name);}catch(reason){setError(mediaError(reason));}finally{if(mounted.current)setPhase("");}}
   async function restore(record:Recording){
     if(blocked||capture)return;setPhase("Membaca cadangan lokal…");setError("");
-    try{const blobs=await whenRecorderIdle(async()=>memory.current?.id===record.id?memory.current.blobs:recordingBlobs(record));if(!blobs.primary.size)throw new Error("Cadangan belum berisi potongan utama. Jika rekaman masih berjalan di tab lain, hentikan dari tab tersebut.");if(!mounted.current)return;const saved=memory.current?.id===record.id?durable:true;memory.current={id:record.id,blobs};setCurrent(record);setDurable(saved);showRaw(blobs);setJob(null);setNotice(record.state==="open"?"Sesi ini belum ditutup normal. Hanya potongan yang sudah tersimpan yang dapat dipulihkan; periksa hasil setelah dibuat MP4.":record.note);window.history.replaceState(null,"","/presentation-studio/"+(practice?"?practice=1":""));}
+    try{const blobs=await whenRecorderIdle(async()=>memory.current?.id===record.id?memory.current.blobs:recordingBlobs(record));if(!blobs.primary.size)throw new Error("Cadangan belum berisi potongan utama. Jika rekaman masih berjalan di tab lain, hentikan dari tab tersebut.");if(!mounted.current)return;const saved=memory.current?.id===record.id?durable:true;memory.current={id:record.id,blobs};setCurrent(record);setDurable(saved);showRaw(blobs);setJob(null);setNotice(record.state==="open"?"Sesi ini belum ditutup normal. Hanya potongan yang sudah tersimpan yang dapat dipulihkan; periksa hasil setelah dibuat MP4.":record.note);window.history.replaceState(null,"",(practice?"/presentation-studio/latihan/":"/presentation-studio/rekam/"));}
     catch(reason){if(mounted.current)setError(mediaError(reason));}finally{if(mounted.current)setPhase("");}
   }
   async function remove(record:Recording){
@@ -165,7 +155,7 @@ export default function PresentationStudioPage(){
       }
       const form=new FormData();form.append("payload",JSON.stringify({kind:"presentation",upload_ids:staged.current,duration:Math.min(1800,Math.max(.1,current.duration)),position:current.position,camera_size:current.cameraSize,camera_delay:current.cameraDelay,camera_mirror:current.cameraMirror??false,camera_only:current.cameraOnly??false}));
       const accepted=await request<Job>("/api/jobs",{method:"POST",body:form});staged.current=[];
-      if(mounted.current){setJob(accepted);window.history.replaceState(null,"","/presentation-studio/?"+new URLSearchParams({job:accepted.id,...(practice?{practice:"1"}:{})}));}
+      if(mounted.current){setJob(accepted);window.history.replaceState(null,"",(practice?"/presentation-studio/latihan/?":"/presentation-studio/rekam/?")+new URLSearchParams({job:accepted.id,...(practice?{practice:"1"}:{})}));}
     }catch(reason){releaseUploads();if(mounted.current)setError(mediaError(reason));}finally{if(mounted.current)setPhase("");}
   }
   const result=job?.state==="completed"&&job.result?.files?.result?job.result:null;
@@ -174,12 +164,13 @@ export default function PresentationStudioPage(){
     <StudioShell
       activeTool="presentation"
       category="Media"
-      title="Studio Presentasi"
+      title={practice?"Latihan presentasi":"Rekam presentasi"}
+      activeFeature={practice?"practice":"presentation-record"}
+      navDisabled={settingsBlocked}
       description="Rekam penjelasanmu bersama layar dan webcam. Periksa sumber, mulai merekam, lalu simpan hasil sebagai MP4."
       maxWidth="wide"
     >
       <div className="pr-main">
-        <nav className="pr-workflow" aria-label="Mode Studio Presentasi"><button type="button" aria-pressed={!practice} disabled={settingsBlocked} onClick={()=>workflow(false)}><Monitor size={16}/>Rekam biasa</button><button type="button" aria-pressed={practice} disabled={settingsBlocked} onClick={()=>workflow(true)}><Play size={16}/>Latihan presentasi</button></nav>
         <section className="pr-settings" aria-label="Sumber perekaman">{!practice?<div className="pr-modes"><button type="button" aria-pressed={options.mode==="screen"} disabled={settingsBlocked} onClick={()=>changed({mode:"screen"})}><Monitor size={19}/>Layar &amp; presentasi</button><button type="button" aria-pressed={options.mode==="camera"} disabled={settingsBlocked} onClick={()=>changed({mode:"camera"})}><Camera size={19}/>Webcam saja</button></div>:<p className="pr-hint">Mode latihan memakai webcam dan mikrofon yang dipilih. Naskah tampil untuk dibaca dan tidak ikut masuk ke gambar rekaman. Latihan tanpa rekaman tidak membutuhkan izin perangkat.</p>}
           <fieldset disabled={settingsBlocked}><legend>Sertakan dalam rekaman</legend><label><input type="checkbox" checked={options.camera||options.mode==="camera"} disabled={settingsBlocked||options.mode==="camera"} onChange={event=>changed({camera:event.target.checked})}/>Webcam</label><label><input type="checkbox" checked={options.microphone} onChange={event=>changed({microphone:event.target.checked})}/>Mikrofon</label><label><input type="checkbox" checked={options.sourceAudio} disabled={settingsBlocked||options.mode!=="screen"} onChange={event=>changed({sourceAudio:event.target.checked})}/>Audio layar/tab jika tersedia</label></fieldset>
           <div className="pr-options"><label>Nama rekaman<input aria-label="Nama rekaman" value={name} maxLength={100} disabled={blocked||!!capture} placeholder="Contoh: Presentasi tugas akhir" onChange={event=>setName(event.target.value)}/></label><label>Kamera<select aria-label="Pilih kamera" disabled={settingsBlocked} value={options.cameraId} onChange={event=>changed({cameraId:event.target.value})}><option value="">Perangkat default</option>{devices.filter(device=>device.kind==="videoinput").map((device,index)=><option key={device.deviceId} value={device.deviceId}>{device.label||`Kamera ${index+1}`}</option>)}</select></label><label>Mikrofon<select aria-label="Pilih mikrofon" disabled={settingsBlocked} value={options.microphoneId} onChange={event=>changed({microphoneId:event.target.value})}><option value="">Perangkat default</option>{devices.filter(device=>device.kind==="audioinput").map((device,index)=><option key={device.deviceId} value={device.deviceId}>{device.label||`Mikrofon ${index+1}`}</option>)}</select></label></div>
@@ -206,7 +197,7 @@ export default function PresentationStudioPage(){
           <div className="pr-raw">{raw.primary&&<a href={raw.primary} download="rekaman-utama.webm"><Download size={15}/>Unduh utama mentah</a>}{raw.camera&&<a href={raw.camera} download="rekaman-webcam.webm"><Download size={15}/>Unduh webcam mentah</a>}</div>
           <button type="button" className="primary-button" disabled={blocked||!!capture||!raw.primary} onClick={()=>void finalize()}>Buat MP4 gabungan</button><small>WebM mentah adalah cadangan terpisah. Sesi yang terputus mungkin kehilangan potongan terakhir; periksa hasil pemulihan.</small>
         </section>}
-        {job&&<section className="pr-result" aria-label="Hasil MP4"><h2>{result?"MP4 siap diunduh":"Pembuatan MP4"}</h2><p role="status">{job.message}</p>{jobActive&&<><progress max={1} value={job.progress} aria-label="Progres MP4"/><button type="button" className="secondary-button" onClick={()=>{void request("/api/jobs/"+job.id+"/cancel",{method:"POST"}).catch(reason=>setError(mediaError(reason)));}}>Batalkan pembuatan MP4</button></>}{job.error&&<p className="pr-error" role="alert">{job.error} Cadangan browser tetap tersedia.</p>}{result&&<><video src={resultUrl} controls preload="metadata" aria-label="Hasil rekaman MP4" onError={()=>setError("Video hasil tidak dapat diputar. Coba unduh MP4 atau buat ulang dari cadangan.")}/><a className="primary-button" href={resultUrl+"?download=1"}><Download size={16}/>Unduh MP4</a><p>{clock(result.duration)} · {(result.output_bytes/1048576).toFixed(2)} MB · {result.note}</p><div className="pr-next"><a href={`/video-studio/?presentation_job=${job.id}`} target="_blank" rel="noopener noreferrer">Potong / kompres di Video Studio</a><a href="/?tool=transcription" target="_blank" rel="noopener noreferrer">Buka Transkripsi — pilih MP4 yang sudah diunduh</a></div></>}</section>}
+        {job&&<section className="pr-result" aria-label="Hasil MP4"><h2>{result?"MP4 siap diunduh":"Pembuatan MP4"}</h2><p role="status">{job.message}</p>{jobActive&&<><progress max={1} value={job.progress} aria-label="Progres MP4"/><button type="button" className="secondary-button" onClick={()=>{void request("/api/jobs/"+job.id+"/cancel",{method:"POST"}).catch(reason=>setError(mediaError(reason)));}}>Batalkan pembuatan MP4</button></>}{job.error&&<p className="pr-error" role="alert">{job.error} Cadangan browser tetap tersedia.</p>}{result&&<><video src={resultUrl} controls preload="metadata" aria-label="Hasil rekaman MP4" onError={()=>setError("Video hasil tidak dapat diputar. Coba unduh MP4 atau buat ulang dari cadangan.")}/><a className="primary-button" href={resultUrl+"?download=1"}><Download size={16}/>Unduh MP4</a><p>{clock(result.duration)} · {(result.output_bytes/1048576).toFixed(2)} MB · {result.note}</p><div className="pr-next"><a href={`/video-studio/potong/?presentation_job=${job.id}`} target="_blank" rel="noopener noreferrer">Potong di Video Studio</a><a href="/transkripsi/" target="_blank" rel="noopener noreferrer">Buka Transkripsi — pilih MP4 yang sudah diunduh</a></div></>}</section>}
         <section className="pr-history" aria-label="Cadangan browser"><header><h2>Cadangan di browser ini</h2><button type="button" className="secondary-button" disabled={blocked} onClick={()=>void refresh()}>Muat ulang daftar</button></header><p>Cadangan tersimpan pada browser dan alamat MyTools ini sampai kamu menghapusnya. Unduh hasil penting; browser dapat menghapus penyimpanan saat ruang menipis atau data situs dibersihkan.</p>{!records.length?<p>Belum ada cadangan lokal.</p>:<ol>{records.map(record=><li key={record.id}><div><b>{record.name}</b><span>{new Date(record.createdAt).toLocaleString("id-ID")} · {(record.bytes/1048576).toFixed(2)} MB · {record.state==="open"?"Sesi terbuka / terputus":"Selesai"}</span></div><button type="button" className="secondary-button" disabled={blocked||!!capture} onClick={()=>void restore(record)}>Buka cadangan</button><button type="button" aria-label={`Hapus cadangan ${record.name}`} disabled={blocked||!!capture} onClick={()=>void remove(record)}><Trash2 size={16}/></button></li>)}</ol>}</section>
         <p className="pr-footnote">Maksimal 30 menit merekam, 60 menit termasuk jeda, dan sekitar 400 MB per sesi. Penggabungan MP4 diproses lokal pada 720p/30 fps; hasil aplikasi mengikuti retensi tujuh hari. Potongan belum sempat tersimpan bisa hilang saat browser/perangkat mati. Jangan kunci perangkat atau tutup sumber yang dibagikan saat merekam. Naskah latihan hanya berada di tab ini; unduh TXT untuk memakainya kembali.</p>
       </div>
