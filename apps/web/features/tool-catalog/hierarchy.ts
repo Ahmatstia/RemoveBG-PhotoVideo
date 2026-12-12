@@ -12,5 +12,5 @@ export function featureById(id: string) { return TOOL_CATALOG.find(tool => tool.
 export function studioForTool(id: string): StudioId | undefined {
   return featureById(id)?.studio ?? ({ "image-studio": "image", "pdf-studio": "pdf" } as const)[id as "image-studio" | "pdf-studio"];
 }
-export function mediaHref(kind: string) { return featureById(kind)?.href ?? "/"; }
+export function mediaHref(kind: string) { return featureById(kind === "subtitle" ? "video-subtitle" : kind)?.href ?? "/"; }
 export function operationHref(studio: "video" | "audio" | "pdf", operation: string) { return featureById(`${studio}-${operation}`)?.href; }

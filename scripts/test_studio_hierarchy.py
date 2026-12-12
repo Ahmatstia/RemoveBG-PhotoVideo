@@ -34,7 +34,7 @@ assert.equal(new Set(TOOL_CATALOG.map(t=>t.id)).size,TOOL_CATALOG.length);
 assert.equal(new Set(TOOL_CATALOG.map(t=>t.href)).size,TOOL_CATALOG.length);
 assert.ok(findTools('').every(t=>!t.studio||t.overview));
 for(const key of Object.keys(STUDIO_OVERVIEWS)){const parent=studioOverview(key);const children=studioFeatures(key);assert.ok(parent.overview&&children.length>1);for(const child of children){assert.equal(child.category,parent.category);assert.ok(child.href.startsWith(parent.href));}}
-assert.equal(studioFeatures('video').length,4);assert.equal(studioFeatures('image').length,4);assert.equal(studioFeatures('pdf').length,11);
+assert.equal(studioFeatures('video').length,5);assert.equal(studioFeatures('image').length,4);assert.equal(studioFeatures('pdf').length,11);
 assert.equal(findTools('potong video')[0].id,'video-trim');
 assert.equal(normalizeSearch('FÓTO 500 KB'),'foto 500kb');
 for(const [query,id] of [['foto 500 kb','photo-size'],['hapus latar video','video'],['hapus latar foto','photo'],['gabung pdf','pdf-merge'],['resize foto','image-resize']])assert.ok(findTools(query).some(t=>t.id===id),query);

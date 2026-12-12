@@ -16,6 +16,7 @@ type JobSummary = {
 
 import { API, apiFetch } from "@/local-api";
 const LABELS: Record<string, string> = {
+  subtitle: "Subtitle otomatis",
   presentation: "Studio Presentasi",
   "document-scan": "Scan Dokumen",
   video: "Hapus latar video", photo: "Hapus latar foto", transcription: "Transkripsi",
@@ -83,7 +84,7 @@ export function JobActivityCenter() {
             const start = job.started_at || job.created_at;
             const end = job.finished_at || now / 1000;
             const seconds = Math.max(0, Math.floor(end - start));
-            const href = job.kind === "presentation" ? `/presentation-studio/?job=${job.id}` : job.kind === "document-scan" ? `/scan-dokumen/?job=${job.id}` : job.kind === "pdf-editor" ? `/pdf-studio/editor/?job=${job.id}` : job.kind === "video-studio" ? `/video-studio/?job=${job.id}` : job.kind === "audio" ? `/audio-studio/?job=${job.id}` : job.kind === "ocr" ? `/ocr-studio/?job=${job.id}` : job.kind === "pdf" ? `/pdf-studio/?job=${job.id}` : job.kind === "scraping" ? `/scraping?job=${job.id}` : `/?tool=${job.kind}&job=${job.id}`;
+            const href = job.kind === "subtitle" ? `/video-studio/subtitle/?job=${job.id}` : job.kind === "presentation" ? `/presentation-studio/?job=${job.id}` : job.kind === "document-scan" ? `/scan-dokumen/?job=${job.id}` : job.kind === "pdf-editor" ? `/pdf-studio/editor/?job=${job.id}` : job.kind === "video-studio" ? `/video-studio/?job=${job.id}` : job.kind === "audio" ? `/audio-studio/?job=${job.id}` : job.kind === "ocr" ? `/ocr-studio/?job=${job.id}` : job.kind === "pdf" ? `/pdf-studio/?job=${job.id}` : job.kind === "scraping" ? `/scraping?job=${job.id}` : `/?tool=${job.kind}&job=${job.id}`;
             const stateLabel = job.state === "queued" ? "Menunggu proses lain" : job.state === "running" ? "Sedang berjalan" : job.state === "completed" ? "Selesai" : job.state === "partial" ? "Sebagian selesai" : job.state === "failed" ? "Gagal" : "Dibatalkan";
             return <article className="job-center-item" key={job.id}>
               <a href={href} className="job-center-link">

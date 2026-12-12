@@ -2,8 +2,8 @@
 
 > **Dokumen:** Rancangan pengembangan fitur MyTools  
 > **Jenis:** Product Specification / Feature Blueprint  
-> **Status:** Roadmap berjalan — Image/PDF/OCR/Audio Studio, Scan Dokumen, Studio Presentasi rekaman/latihan serta Video Studio potong/kompres/rasio tersedia; modul lain mengikuti backlog  
-> **Versi:** 2.6<br>
+> **Status:** Roadmap berjalan — Image/PDF/OCR/Audio Studio, Scan Dokumen, Studio Presentasi rekaman/latihan serta Video Studio potong/kompres/rasio/subtitle otomatis tersedia; modul lain mengikuti backlog<br>
+> **Versi:** 2.7<br>
 > **Tanggal:** 12 Desember 2026 (rancangan awal: 17 November 2026)<br>
 > **Bahasa:** Indonesia
 
@@ -34,7 +34,7 @@ Bagian ini memetakan rancangan ke checkout MyTools pada 6 Desember 2026. Daftar 
 | PDF & Documents | PDF Studio: gabung, pisah/ambil, atur/hapus/putar halaman, kompres, gambar-ke-PDF, PDF-ke-gambar; editor teks/tanggal/gambar tanda tangan; Scan Dokumen dari foto | Konversi Word/Excel, DOCX transkrip, perubahan teks asli, formulir dan tanda tangan digital bersertifikat; OCR tersedia terpisah |
 | Research / Teaching | Belum ada engine generatif atau alur paper/materi ajar | Ekstraksi sumber, engine, evaluasi Bahasa Indonesia, editor, dan ekspor |
 | Developer Toolbox | Belum ada toolbox tersebut | Utility browser sederhana dahulu; isolasi Regex dan preview Markdown wajib |
-| Video & Subtitle | Video Studio potong/kompres MP4, crop/rasio empat preset dan latar warna, video background removal, transkripsi, ekspor SRT/VTT asli dan koreksi | Rasio bebas/crop bergerak, editor SRT/VTT mandiri, ubah timing, burn-in |
+| Video & Subtitle | Video Studio potong/kompres MP4, crop/rasio, hapus latar, subtitle otomatis multilingual, edit teks/waktu, SRT dan MP4 subtitle permanen | Rasio bebas/crop bergerak, impor SRT/VTT, terjemahan dan live caption |
 | Studio Presentasi | Perekaman layar/webcam/mikrofon, jeda/lanjut, cadangan browser, MP4 lokal, latihan dengan naskah berjalan dan target durasi | Evaluasi otomatis isi/suara presentasi belum tersedia |
 | OCR & Extraction | OCR Studio gambar/PDF scan, bahasa Indonesia/Inggris, preview/editor per halaman, koreksi tersimpan, salin/TXT | Ekstraksi tabel terstruktur, OCR tulisan tangan, searchable PDF dan ekspor DOCX belum termasuk |
 | Utilities | Impor/preview CSV khusus produk sudah ada | Analyzer CSV umum dan utility lainnya adalah fitur baru; jangan menganggap importer produk sebagai parser CSV umum |
@@ -249,6 +249,16 @@ Registry katalog/hierarki menjadi acuan tautan, urutan dan scope navigasi. Halam
 Tautan legacy media/category/mode serta riwayat `?job` tetap diteruskan ke halaman fitur. Riwayat operasi yang belum diketahui menampilkan status sampai hasil siap, bukan menebak halaman operasi. File/dataset backend dan IndexedDB rekaman tidak dimigrasi. Bikin tanda tangan memiliki halaman mandiri di PDF Studio dan tetap dapat mengunduh PNG tanpa backend; editor PDF existing masih dapat menggunakan pembuat inline.
 
 Verifikasi: 379 tes backend serta tes unit katalog lulus; build lokal/standalone dan TypeScript diperiksa. Browser mengunjungi seluruh 36 entri dan memeriksa scope sidebar, URL aktif, kategori/studio tanpa formulir gabungan, direct search, legacy/job URL, cancel navigasi draf, lock upload/job, keyboard drawer dan 320–1440 px. Regresi engine Video/Audio/PDF/Image, Sensor Data Pribadi, perekaman/latihan Presentasi dan tanda tangan PNG/PDF menggunakan server sementara, sumber sintetis, API/FFmpeg/MediaRecorder yang tersedia serta file hasil sebenarnya. Startup Use dan Next start diuji dengan API asli serta mutasi unggahan sintetis lewat proxy pada salinan build. GPU/model nyata, layanan produksi, perangkat fisik dan browser selain Chrome tidak diuji ulang. Catatan tahap 0.18–0.19 merupakan riwayat implementasi sebelum hierarki ini.
+
+### 0.21 Subtitle otomatis di Video Studio
+
+Halaman `/video-studio/subtitle/` memakai Whisper large-v3 existing untuk video dengan ucapan, pilihan Auto/bahasa sumber, timestamp dan koreksi teks/waktu. Pratinjau berjalan mengikuti bagian aktif, memakai arah teks otomatis dan font lokal; MP4 memakai libass complex shaping untuk Arab. Pengguna dapat menyimpan koreksi, mengunduh SRT dan mengekspor MP4 H.264/AAC. Hasil lama ditandai bila dokumen berubah. Studio Presentasi meneruskan hasil MP4 melalui tautan khusus. Katalog kini memiliki 37 entri/25 fitur anak, tanpa menampilkan angka jumlah fitur pada sidebar.
+
+Job kind `subtitle` membedakan pembuatan dan ekspor. Sumber disalin ke folder hasil pembuatan; koreksi tersimpan atomik pada job store, dengan rollback saat disk gagal. Ekspor memakai snapshot dokumen dan menahan sumber selama antre/berjalan sehingga penghapusan/retensi tidak merusak pekerjaan. Hasil ekspor selesai tetap berdiri sendiri. Sumber asli tidak ditimpa; data mengikuti retensi tujuh hari. Tidak ada dependency/model baru atau pelatihan.
+
+Batas: input mengikuti Video Studio (500 MB/30 menit/SDR 4K hingga 60 fps), 2.000 bagian, 280 karakter/tiga baris, waktu minimal 0,04 detik tanpa tumpang tindih. Audio yang terlambat diberi hening pada ekstraksi dan ekspor. Timeline video/container nonnol di luar toleransi 0,05 detik ditolak dengan petunjuk normalisasi. MP4 minimal 64 piksel per sisi, maksimal 1 GB dan pemrosesan FFmpeg 20 menit; Arial Windows/DejaVu Linux serta libass diperlukan. SRT tetap dapat disunting/disimpan bila video hilang atau ekspor tidak tersedia. Tidak mencakup impor SRT/VTT, penerjemahan atau live subtitle.
+
+Verifikasi 12 Desember 2026: tes modul/API memeriksa dokumen Unicode, waktu, offset audio, timeline nonnol, koreksi disk gagal, ketergantungan sumber dan MP4 nyata. Uji browser terisolasi memakai fixture ASR deterministik serta API/FFmpeg asli untuk unggahan, audio, koreksi/SRT, RTL, pratinjau/pemutaran MP4, kegagalan ekspor, versi lama, pemulihan, penerusan rekaman, pembatalan dan mobile. Whisper cache asli/GPU diuji terpisah dengan suara Inggris sintetis dan satu sampel Arab Google FLEURS (CC BY 4.0), sampai SRT/MP4. Pengujian ini bukan benchmark akurasi semua bahasa; koreksi manusia tetap diperlukan. Browser selain Chrome dan perangkat fisik belum diuji.
 
 ## 1. Ringkasan Produk
 
@@ -1076,7 +1086,7 @@ Jangan hanya mengukur jumlah tools. Lebih penting mengetahui apakah tools terseb
 | MT-012 | Research Paper Assistant | P1, setelah ekstraksi | PDF extraction, OCR/AI | Baru; belum diimplementasikan |
 | MT-013 | Developer Toolbox | P1 | Browser utilities dan isolasi input | Baru; implementasi bertahap |
 | MT-014 | Teaching Material Generator | P1, bersyarat | Engine generatif dan evaluasi | Baru; belum diimplementasikan |
-| MT-015 | Video/SRT tools | P2 | Engine media existing | Video Studio potong/kompres/rasio/crop/latar dan ekspor subtitle tersedia; lihat 0.10–0.11. Editor subtitle/timing dan burn-in belum |
+| MT-015 | Video/SRT tools | P2 | Engine media existing | Video Studio potong/kompres/rasio/crop/latar dan ekspor subtitle tersedia; lihat 0.10–0.11. Subtitle otomatis, edit teks/timing dan burn-in tersedia; lihat 0.21. Impor SRT/VTT, terjemahan dan live caption belum |
 | MT-016 | CSV Analyzer umum | P2 | Parser CSV umum, batas resource | Baru; importer katalog existing tidak menggantikannya |
 | MT-017 | QR Generator | P2 | Library setelah audit | Baru; belum diimplementasikan |
 | MT-018 | Flashcard Generator | P2 | Ekstraksi/engine sesuai kebutuhan | Baru; belum diimplementasikan |

@@ -27,6 +27,7 @@ from removebg.application.presentation_studio import inspect_recording_upload, r
 from removebg.application.ocr_studio import run_ocr_studio, validate_ocr_job
 from removebg.application.audio_studio import MAX_AUDIO_BYTES, inspect_audio_upload, run_audio_studio, validate_audio_job
 from removebg.application.video_studio import MAX_VIDEO_STUDIO_BYTES, inspect_video_studio_upload, run_video_studio, validate_video_studio_job
+from removebg.application.subtitles import generate_subtitles, export_subtitles, language_name, validate_document, subtitle_config, subtitle_font, srt_text, inspect_subtitle_upload
 from removebg.application.service import run_photo, run_video, safe_name
 from removebg.infrastructure import shopee_session
 from removebg.application.shopee_scraping import run_shopee_scrape
@@ -44,6 +45,7 @@ UPLOAD_DIR = OUTPUTS / "uploads"
 MAX_UPLOAD_BYTES = 20 * 1024**3
 MAX_VIDEO_BATCH = 10
 UPLOAD_TYPES = {
+    "subtitle": {".mp4", ".mov", ".mkv", ".avi", ".webm"},
     "presentation": {".webm"},
     "document-scan": {".png", ".jpg", ".jpeg", ".webp"},
     "pdf-editor": {".pdf", ".png"},
@@ -105,6 +107,8 @@ def public_job(job):
         "created_at", "started_at", "finished_at", "progress_updated_at",
     )}
     result["logs"] = [{key: value for key, value in log.items() if key != "_at"} for log in job["logs"]]
+    if job.get("source_job_id"):
+        result["source_job_id"] = job["source_job_id"]
     return result
 
 
@@ -118,7 +122,7 @@ def save_jobs_locked(*, required=False):
             )
         } | {"files": {
             key: {**item, "path": str(item["path"])} for key, item in job["files"].items()
-        }, "corrections": job.get("corrections")})
+        }, "corrections": job.get("corrections"), "source_job_id": job.get("source_job_id")})
     temporary = JOB_STORE.with_suffix(".tmp")
     try:
         JOB_STORE.parent.mkdir(parents=True, exist_ok=True)
@@ -252,6 +256,20 @@ def languages():
     return {"languages": ["Auto", *sorted(LANGUAGES.values())]}
 
 
+@app.get("/api/subtitles/config")
+def subtitles_config():
+    return subtitle_config()
+
+
+@app.get("/api/subtitles/font")
+def subtitles_font():
+    try:
+        path, _ = subtitle_font()
+    except ValueError as error:
+        raise HTTPException(503, str(error)) from error
+    return FileResponse(path, media_type="font/ttf")
+
+
 @app.post("/api/uploads")
 async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
     if kind not in UPLOAD_TYPES:
@@ -270,20 +288,22 @@ async def create_upload(file: UploadFile = File(...), kind: str = Form(...)):
         with path.open("wb") as target:
             while chunk := await file.read(1024 * 1024):
                 total += len(chunk)
-                maximum = (MAX_SIGNATURE_BYTES if suffix == ".png" else MAX_PDF_BYTES) if kind == "pdf-editor" else MAX_PDF_BYTES if kind in {"pdf", "ocr", "document-scan"} else MAX_AUDIO_BYTES if kind == "audio" else MAX_VIDEO_STUDIO_BYTES if kind in {"video-studio", "presentation"} else MAX_UPLOAD_BYTES
+                maximum = (MAX_SIGNATURE_BYTES if suffix == ".png" else MAX_PDF_BYTES) if kind == "pdf-editor" else MAX_PDF_BYTES if kind in {"pdf", "ocr", "document-scan"} else MAX_AUDIO_BYTES if kind == "audio" else MAX_VIDEO_STUDIO_BYTES if kind in {"video-studio", "presentation", "subtitle"} else MAX_UPLOAD_BYTES
                 if total > maximum:
                     if kind == "pdf-editor":
                         raise HTTPException(413, "PNG tanda tangan maksimal 5 MB; PDF maksimal 25 MB.")
-                    raise HTTPException(413, "Ukuran file maksimal 25 MB." if kind in {"pdf", "ocr", "document-scan"} else "Ukuran file maksimal 500 MB." if kind in {"audio", "video-studio", "presentation"} else "Ukuran file maksimal 20 GB.")
+                    raise HTTPException(413, "Ukuran file maksimal 25 MB." if kind in {"pdf", "ocr", "document-scan"} else "Ukuran file maksimal 500 MB." if kind in {"audio", "video-studio", "presentation", "subtitle"} else "Ukuran file maksimal 20 GB.")
                 target.write(chunk)
         if kind in {"pdf", "ocr", "pdf-editor", "document-scan"}:
             preview_path = UPLOAD_DIR / f"{upload_id}.preview.webp"
             prepare = prepare_scan_upload if kind == "document-scan" else prepare_editor_upload if kind == "pdf-editor" else prepare_pdf_upload
             details = await run_in_threadpool(prepare, path, preview_path)
             uploads[upload_id] = {"kind": kind, "path": path, "preview": preview_path, "filename": Path(file.filename).name, "details": details}
-        elif kind in {"audio", "video-studio", "presentation"}:
-            inspect = inspect_recording_upload if kind == "presentation" else inspect_audio_upload if kind == "audio" else inspect_video_studio_upload
+        elif kind in {"audio", "video-studio", "presentation", "subtitle"}:
+            inspect = inspect_subtitle_upload if kind == "subtitle" else inspect_recording_upload if kind == "presentation" else inspect_audio_upload if kind == "audio" else inspect_video_studio_upload
             details = await run_in_threadpool(inspect, path)
+            if kind == "subtitle" and not details["has_audio"]:
+                raise ValueError("Video ini tidak memiliki audio. Pilih video dengan ucapan.")
             uploads[upload_id] = {"kind": kind, "path": path, "preview": path, "filename": Path(file.filename).name, "details": details}
         elif kind == "transcription":
             details = {"size": total}
@@ -586,6 +606,16 @@ def run_job(job, payload):
                     )
                     files = {"result": register_file(job, "result", result["path"], Path(result["path"]).name, inline=True)}
                     metadata = {"title": result["title"], "size": result["size"]}
+            elif kind == "subtitle":
+                if payload["operation"] == "transcribe":
+                    result = generate_subtitles(item, payload["language"], cancel, progress)
+                else:
+                    parent = jobs[job["source_job_id"]]
+                    source_item = {"path": parent["files"]["source"]["path"], "filename": parent["result"]["source_name"]}
+                    result = export_subtitles(source_item, payload["document"], parent["id"], cancel, progress)
+                outputs = result.pop("files")
+                files = {key: register_file(job, key, path, path.name, key in {"source", "result"}) for key, path in outputs.items()}
+                metadata = result
             elif kind in {"audio", "video-studio"}:
                 result = (run_audio_studio if kind == "audio" else run_video_studio)(item, payload, cancel, progress)
                 result_path = result.pop("path")
@@ -697,7 +727,7 @@ def create_job(payload: str = Form(...)):
     if not isinstance(data, dict):
         raise HTTPException(400, "Data pekerjaan harus berupa objek.")
     kind = data.get("kind")
-    if kind not in {"video", "photo", "transcription", "download", "scraping", "pdf", "ocr", "audio", "video-studio", "pdf-editor", "document-scan", "presentation"}:
+    if not isinstance(kind, str) or kind not in {"video", "photo", "transcription", "download", "scraping", "pdf", "ocr", "audio", "video-studio", "pdf-editor", "document-scan", "presentation", "subtitle"}:
         raise HTTPException(400, "Jenis pekerjaan tidak dikenal.")
     if "upload_ids" in data and kind not in {"video", "pdf", "pdf-editor", "document-scan", "presentation"}:
         raise HTTPException(400, "Batch unggahan hanya tersedia untuk pemrosesan video.")
@@ -746,6 +776,37 @@ def create_job(payload: str = Form(...)):
         ],
     }
     with state_lock:
+        if kind == "subtitle":
+            operation = data.get("operation")
+            if operation == "transcribe":
+                uid = data.get("upload_id")
+                if not isinstance(uid, str) or uid not in uploads or uploads[uid]["kind"] != kind:
+                    raise HTTPException(404, "Pilih ulang video untuk membuat subtitle.")
+                if data.get("source_job_id"):
+                    raise HTTPException(400, "Sumber subtitle tidak valid.")
+                try:
+                    data["language"] = language_name(data.get("language", "Auto"))
+                except ValueError as error:
+                    raise HTTPException(400, str(error)) from error
+            elif operation == "export":
+                parent_id = data.get("source_job_id")
+                parent = jobs.get(parent_id) if isinstance(parent_id, str) else None
+                if not parent or parent["kind"] != kind or parent["state"] != "completed" or (parent.get("result") or {}).get("operation") != "transcribe":
+                    raise HTTPException(404, "Sumber subtitle tidak tersedia. Buka kembali pekerjaan pembuatan subtitle.")
+                source_file = parent["files"].get("source")
+                if not source_file or not Path(source_file["path"]).is_file():
+                    raise HTTPException(404, "Video sumber sudah tidak tersedia. Pilih ulang video.")
+                if data.get("upload_id"):
+                    raise HTTPException(400, "Ekspor memakai video pekerjaan subtitle, bukan unggahan baru.")
+                try:
+                    data["document"] = validate_document(data.get("document"), parent["result"]["duration"])
+                except ValueError as error:
+                    raise HTTPException(400, str(error)) from error
+                if not subtitle_config()["burn_available"]:
+                    raise HTTPException(503, subtitle_config()["message"])
+                job["source_job_id"] = parent_id
+            else:
+                raise HTTPException(400, "Pilih pembuatan atau ekspor subtitle.")
         if kind == "presentation":
             ids = data.get("upload_ids")
             if not isinstance(ids,list) or not 1 <= len(ids) <= 2 or any(not isinstance(uid,str) for uid in ids) or len(set(ids))!=len(ids) or data.get("upload_id"):
@@ -837,6 +898,7 @@ def list_jobs():
             item for item in jobs.values()
             if item["state"] not in {"queued", "running"}
             and now - (item.get("finished_at") or item["created_at"]) > JOB_RETENTION_SECONDS
+            and not job_is_source(item["id"])
         ]
         if expired:
             for item in expired:
@@ -887,10 +949,59 @@ def delete_job(job_id: str):
             raise HTTPException(404, "Pekerjaan tidak ditemukan.")
         if job["state"] in {"queued", "running"}:
             raise HTTPException(409, "Pekerjaan yang sedang berjalan tidak dapat dihapus.")
+        if job_is_source(job_id):
+            raise HTTPException(409, "Video sumber masih dipakai oleh ekspor subtitle. Tunggu selesai atau batalkan ekspor dahulu.")
         remove_job_files(job)
         del jobs[job_id]
         save_jobs_locked()
     return {"ok": True}
+
+
+def job_is_source(job_id):
+    return any(item.get("source_job_id") == job_id and item["state"] in {"queued", "running"} for item in jobs.values())
+
+
+def subtitle_job(job_id):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Pekerjaan subtitle tidak ditemukan.")
+    if job["kind"] != "subtitle" or job["state"] != "completed" or job["result"].get("operation") != "transcribe":
+        raise HTTPException(409, "Editor tersedia setelah pembuatan subtitle selesai.")
+    return job
+
+
+@app.get("/api/jobs/{job_id}/subtitle-document")
+def get_subtitle_document(job_id: str):
+    with state_lock:
+        job = subtitle_job(job_id)
+        return job.get("corrections") or job["result"]["document"]
+
+
+@app.put("/api/jobs/{job_id}/subtitle-document")
+def save_subtitle_document(job_id: str, payload: dict):
+    with state_lock:
+        job = subtitle_job(job_id)
+        try:
+            document = validate_document(payload, job["result"]["duration"])
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        previous = job.get("corrections")
+        job["corrections"] = document
+        try:
+            save_jobs_locked(required=True)
+        except OSError as error:
+            job["corrections"] = previous
+            raise HTTPException(507, "Koreksi belum tersimpan. Periksa ruang dan izin disk; draf tetap ada di halaman ini.") from error
+        return document
+
+
+@app.get("/api/jobs/{job_id}/subtitle-srt")
+def download_subtitle_srt(job_id: str):
+    with state_lock:
+        job = subtitle_job(job_id)
+        document = job.get("corrections") or job["result"]["document"]
+        return Response(srt_text(document), media_type="text/plain; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="subtitle.srt"', "Cache-Control": "no-store"})
 
 
 @app.get("/api/jobs/{job_id}/transcript-corrections")

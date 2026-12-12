@@ -9,7 +9,7 @@ from removebg.domain import Cancelled
 MAX_MEDIA_OUTPUT_BYTES = 1024**3
 
 
-def run_ffmpeg(arguments, target, duration, cancel, progress, kind):
+def run_ffmpeg(arguments, target, duration, cancel, progress, kind, *, cwd=None):
     log = target.with_suffix(".log")
     status = target.with_suffix(".progress")
     command = [imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -19,7 +19,7 @@ def run_ffmpeg(arguments, target, duration, cancel, progress, kind):
     try:
         with log.open("wb") as errors:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors,
-                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=cwd)
             last_report = 0
             while process.poll() is None:
                 if cancel.is_set():

@@ -4,7 +4,7 @@ Web app Windows lokal untuk menghapus latar video/foto, membuat transkrip multil
 
 ## Menemukan alat di beranda
 
-Buka `/`, lalu gunakan pencarian pada katalog beranda. Beranda menampilkan 12 studio/alat mandiri; pencarian juga mencakup 24 fitur di dalam studio. Fitur tidak ditampilkan sebagai pintu masuk terpisah dari studionya pada katalog awal.
+Buka `/`, lalu gunakan pencarian pada katalog beranda. Beranda menampilkan 12 studio/alat mandiri; pencarian juga mencakup 25 fitur di dalam studio. Fitur tidak ditampilkan sebagai pintu masuk terpisah dari studionya pada katalog awal.
 
 1. Ketik kebutuhan seperti **foto 500 KB**, **gabung PDF**, **rekam presentasi**, **ambil teks**, atau **ulasan Shopee**. Pencarian memakai nama/deskripsi/kata kunci, tidak membedakan huruf besar atau aksen, dan menyamakan `500 KB` dengan `500kb`. Ini pencarian kata kunci, bukan chatbot; gunakan istilah lain jika belum cocok.
 2. Filter **Produksi Media**, **Dokumen**, atau **Riset & Data** bila diperlukan. Kata pencarian dan kategori berlaku bersama. **Hapus pencarian** mempertahankan kategori. Pada halaman kategori, reset pencarian tetap berada di kategori tersebut.
@@ -20,7 +20,7 @@ Perpindahan halaman membuka ruang kerja fitur tujuan. Sumber/draf yang belum dis
 
 URL lama `/?tool=video`, `/?tool=photo`, `/?tool=transcription`, `/?tool=download` dan `?category=...` diteruskan ke halaman baru. `/image-studio/?mode=target` dan `/presentation-studio/?practice=1` tetap bekerja. Riwayat studio `?job=...` dibuka pada fitur sesuai hasilnya; pekerjaan lama yang masih berjalan tanpa informasi operasi tetap ditampilkan sampai hasil siap. Tidak memindahkan atau mengubah data backend.
 
-Verifikasi hierarki: `scripts/test_studio_hierarchy.py` (`test_tool_catalog.py` tetap menjadi pintasan) memeriksa 36 entri studio/fitur, 12 pintu masuk awal, scope sidebar/breadcrumb, formulir terpisah, pencarian, sumber yang bertahan saat navigasi dibatalkan, menu aktif, legacy/job URL, penguncian upload/job, drawer mobile dan lebar 320–1440 px. Regresi browser Image/Video/Audio/PDF Studio serta latihan presentasi memakai media sintetis dan memeriksa hasil unduhan, bukan hanya tampilan. Suite backend: 379 tes lulus; satu warning deprecation Starlette/AnyIO existing. GPU/model nyata, layanan produksi dan perangkat fisik tidak digunakan.
+Verifikasi hierarki: `scripts/test_studio_hierarchy.py` (`test_tool_catalog.py` tetap menjadi pintasan) memeriksa 37 entri studio/fitur, 12 pintu masuk awal, scope sidebar/breadcrumb, formulir terpisah, pencarian, sumber yang bertahan saat navigasi dibatalkan, menu aktif, legacy/job URL, penguncian upload/job, drawer mobile dan lebar 320–1440 px. Regresi browser memakai media sintetis dan memeriksa hasil unduhan. Verifikasi subtitle dan model nyata dijelaskan di bawah.
 
 Untuk memeriksa server development yang sedang berjalan, gunakan `.venv/Scripts/python.exe -B scripts/test_studio_hierarchy.py --base-url http://127.0.0.1:3000`. Ini menguji SSR dan navigasi browser pada Next dev; permintaan API browser tetap ditangani fixture sintetis. Setelah perubahan besar pada ekspor modul, error runtime yang bertahan meski source benar perlu diperiksa pada server dev juga; mulai ulang frontend sebelum menguji lagi. Jangan membersihkan cache build selagi frontend masih berjalan.
 
@@ -50,6 +50,26 @@ Verifikasi 11 Desember 2026: **379 tes backend lulus** (satu warning deprecation
 ## Video Studio
 
 Buka **Produksi Media → Video Studio** (`/video-studio/`). Pilih Potong video, Kompres video, atau Rasio & crop, lalu unggah satu MP4/MOV/MKV/AVI/WebM. Pemutar sumber dapat digunakan untuk menetapkan awal/akhir dalam detik pecahan dan memutar pratinjau potongan. Hasil berupa MP4 H.264/AAC yang dapat diputar dan diunduh. Riwayat pekerjaan tetap tersedia setelah pindah halaman atau reload.
+
+### Subtitle otomatis
+
+Buka **Video Studio → Subtitle otomatis** (`/video-studio/subtitle/`), atau pilih **Buat subtitle otomatis** pada hasil MP4 Studio Presentasi.
+
+1. Pilih video dengan ucapan, maksimal 500 MB/30 menit. Format MP4/MOV/MKV/AVI/WebM mengikuti batas Video Studio: SDR hingga 4K, 1–60 fps. Pilih **Auto** atau bahasa sumber seperti `arabic`, `english`, atau `indonesian`.
+2. Tekan **Buat subtitle otomatis**. Whisper large-v3 existing menghasilkan teks/timestamp, kemudian aplikasi menyusunnya menjadi bagian pendek. Model diunduh pada penggunaan pertama; proses berikutnya dapat memakai cache lokal. Ini transkripsi bahasa asli setelah unggah, bukan penerjemahan atau subtitle live. Pemuatan model dapat memerlukan waktu sebelum pembatalan bisa ditangani.
+3. Putar video dan pilih bagian yang akan diperbaiki. Edit teks serta awal/akhir, hapus bagian keliru, atau tambahkan bagian pada waktu pemutar yang kosong. Bagian harus berurutan tanpa tumpang tindih, minimal 0,04 detik, maksimal 2.000 bagian/280 karakter dan tiga baris per bagian. **Putar bagian** berhenti pada akhir bagian. Pratinjau mengikuti frame pemutar; daftar editor tidak dirender ulang setiap frame bila bagian aktif sama.
+4. Atur ukuran tulisan dan latar hitam. Teks memakai arah otomatis; ekspor Arab memakai pembentuk huruf kompleks libass. **Simpan koreksi** menyimpan teks, waktu dan tampilan lokal. **Unduh SRT** dan **Ekspor MP4 bersubtitle** menyimpan koreksi terlebih dahulu; kegagalan disk mempertahankan draf dan mengembalikan pesan gagal.
+5. Periksa MP4 lalu unduh hasil penting. Jika koreksi berubah setelah ekspor, hasil lama ditandai sebagai versi sebelumnya. SRT menyimpan teks/waktu; tampilannya mengikuti pemutar SRT. MP4 menyimpan subtitle permanen, H.264/AAC, trek audio/video pertama, SAR persegi, dimensi genap dan tanpa metadata sumber. Ukuran hasil maksimal 1 GB; proses FFmpeg maksimal 20 menit. Ekspor memerlukan font Arial Windows (atau DejaVu Sans di Linux), libass dan minimal 1,25 GB disk kosong. Preview browser dapat sedikit berbeda dari MP4.
+
+Sumber asli di perangkat tidak diubah. Satu salinan video disimpan bersama pekerjaan agar koreksi/ekspor dapat dibuka kembali selama retensi tujuh hari. Sumber tidak bisa dihapus/kedaluwarsa ketika ekspor yang memakainya masih antre/berjalan; selesai/batal/gagal melepaskan ketergantungan tersebut. Hasil MP4 yang sudah selesai tetap bisa diunduh setelah pekerjaan sumber dihapus. Koreksi/SRT masih dapat dipakai bila salinan video hilang; ekspor ulang membutuhkan sumber. Riwayat mendukung pembuatan dan ekspor subtitle.
+
+Offset audio yang mulai terlambat dipertahankan melalui pengisian hening pada ekstraksi dan ekspor, agar teks tidak maju dari ucapan. Timeline gambar/container yang tidak mulai nol (toleransi 0,05 detik) ditolak dengan petunjuk membuat salinan melalui **Potong video**, bukan menghasilkan subtitle yang salah sinkron. MP4 subtitle memerlukan minimal 64 piksel per sisi; sumber kecil tetap dapat menghasilkan SRT. Dukungan aksara lain pada MP4 mengikuti font/fallback yang terpasang. Tidak ada impor SRT/VTT, terjemahan, atau live caption pada tahap ini.
+
+Verifikasi akhir: **409 tes backend lulus** (satu warning deprecation Starlette/AnyIO existing), build lokal/standalone dan TypeScript lulus.
+
+Pengujian: `apps/api/tests/test_subtitles.py` memeriksa validasi bahasa/waktu, teks Unicode, audio tertunda, timeline nonnol, koreksi disk gagal, retensi/ketergantungan, pemulihan dan MP4 nyata. `scripts/test_subtitles.py` memakai salinan API/output dan fixture ASR deterministik untuk uji browser, unggahan/audio asli, pratinjau RTL, koreksi/SRT, pemutaran/unduhan MP4, ekspor gagal, versi lama, penerusan rekaman, pembatalan dan viewport 320–1540 px. Pengujian browser memakai Chrome dan tidak menyentuh pekerjaan pengguna.
+
+Verifikasi model nyata 12 Desember 2026: Whisper cache lokal/GPU berhasil mentranskripsi suara Inggris sintetis Windows serta satu sampel Arab dari [Google FLEURS](https://huggingface.co/datasets/google/fleurs) (`ar_eg`, CC BY 4.0), lalu menghasilkan SRT dan MP4. Sampel publik disimpan sementara; audio dikonversi untuk pengujian, bukan dataset pelatihan baru. Ini uji alur, bukan benchmark akurasi atau jaminan untuk seluruh bahasa/dialek. Teks dan waktunya tetap perlu diperiksa manusia.
 
 Potongan dienkode ulang dengan kualitas tinggi dan mengikuti presisi frame. Kompresi menyediakan preset Lebih kecil (hingga 720p), Seimbang (hingga 1080p), dan Kualitas lebih tinggi (hingga 1080p), mempertahankan rasio dan tidak memperbesar video kecil. Batas orientasi vertikal mengikuti sisi panjang/pendek yang sama. Ukuran sumber/hasil dan penghematan sebenarnya ditampilkan; file yang sudah terkompresi dapat membesar. File asli tidak ditimpa.
 

@@ -3,7 +3,7 @@ import {
   Database, FileMinus, FilePenLine, FileSearch, FileStack, Files, Film,
   Image, ImageDown, ImagePlus, Images, ListOrdered, Merge, Mic, Minimize2,
   PenTool, Presentation, RefreshCw, RotateCw, Scaling, ScanLine, Scissors,
-  ShieldCheck, Sparkles, Split, Video, type LucideIcon,
+  ShieldCheck, Sparkles, Split, Video, Captions, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -26,6 +26,7 @@ const ICONS: Record<string, LucideIcon> = {
   analysis: ChartNoAxesCombined,
   scraping: Database,
   "video-trim": Scissors,
+  "video-subtitle": Captions,
   "video-compress": Minimize2,
   "video-reframe": Crop,
   "audio-extract": AudioLines,
